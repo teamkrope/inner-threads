@@ -1,0 +1,38 @@
+{
+    "name": "unknown017/laravel-messages",
+    "description": "Self-hosted direct and group messaging for Laravel, with an embeddable browser widget.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["laravel", "messaging", "chat", "blade", "encryption"],
+    "require": {
+        "php": "^8.1",
+        "illuminate/contracts": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/support": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/database": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/encryption": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/filesystem": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/http": "^10.48 || ^11.0 || ^12.0 || ^13.0",
+        "illuminate/broadcasting": "^10.48 || ^11.0 || ^12.0 || ^13.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^8.36 || ^9.0 || ^10.0 || ^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Unknown017\\Messages\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Unknown017\\Messages\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Unknown017\\Messages\\MessagesServiceProvider"]
+        }
+    },
+    "scripts": {
+        "test": "@php vendor/bin/phpunit"
+    }
+}

@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Unknown017\Messages\Tests\Feature;
+
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Unknown017\Messages\Support\Context;
+use Unknown017\Messages\Support\EloquentDirectory;
+use Unknown017\Messages\Support\Realtime;
+use Unknown017\Messages\Tests\TestCase;
+
+final class GroupMessagingTest extends TestCase
+{
+    public function test_roles_member_visibility_mentions_receipts_and_archive(): void
+    {
+        $owner = $this->user('Owner');
+        $member = $this->user('Member');
+        $later = $this->user('Later');
+        $outsider = $this->user('Outsider');
+        $chat = $this->actingAs($owner)->postJson(self::API.'/conversations/group', [
+            'title' => 'Design crew', 'user_ids' => [(string) $member->id],
+        ])->assertCreated()->assertJsonPath('conversation.role', 'owner')->json('conversation.id');
+        $path = self::API."/conversations/{$chat}";
+        $early = $this->send($chat, 'Prior work');
+        $this->postJson("{$path}/members", ['user_ids' => [(string) $later->id]])->assertOk();
+        $this->postJson("{$path}/messages", ['text' => 'outsider mention', 'mentions' => [(string) $outsider->id]])->assertUnprocessable();
+        $new = $this->send($chat, 'Welcome @Later', ['mentions' => [(string) $later->id], 'reply_to_id' => $early]);
+
+        $this->actingAs($later)->getJson("{$path}/messages")->assertOk()
+            ->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.id', $new)
+            ->assertJsonPath('messages.0.reply_to', null)
+            ->assertJsonPath('messages.0.mentions.0', (string) $later->id);
+        $this->putJson("{$path}/receipt", ['read_through' => $early])->assertNotFound();
+        $this->putJson("{$path}/receipt", ['delivered_through' => $new])->assertOk();
+        $this->patchJson($path, ['title' => 'Unauthorized'])->assertForbidden();
+        $this->actingAs($outsider)->getJson($path)->assertNotFound();
+
+        $this->actingAs($owner)->getJson("{$path}/messages/{$early}")->assertOk()->assertJsonPath('message.receipts.recipients', 1);
+        $this->getJson("{$path}/messages/{$new}")->assertOk()->assertJsonPath('message.receipts.delivered', 1);
+        $this->deleteJson("{$path}/members")->assertUnprocessable();
+        $this->patchJson("{$path}/members", ['user_id' => (string) $member->id, 'role' => 'owner'])->assertOk()
+            ->assertJsonPath('conversation.role', 'admin');
+        $this->actingAs($member)->deleteJson("{$path}/members", ['user_id' => (string) $later->id])->assertNoContent();
+        $this->actingAs($later)->getJson("{$path}/messages/{$new}")->assertNotFound();
+        $this->actingAs($member)->deleteJson($path)->assertNoContent();
+        $this->getJson($path)->assertNotFound();
+        $this->assertDatabaseCount('u017_messages', 2);
+    }
+
+    public function test_workspace_and_directory_rules_apply_to_discovery_and_existing_records(): void
+    {
+        config(['unknown017-messages.directory' => TeamDirectory::class]);
+        $a = $this->user('Alpha user');
+        $b = $this->user('Alpha peer');
+        $remote = $this->user('Beta user', ['team' => 'beta']);
+        $inactive = $this->user('Inactive user', ['active' => false]);
+        $chat = $this->direct($a, $b);
+        $this->send($chat, 'Workspace-only words');
+        $path = self::API."/conversations/{$chat}";
+        $this->getJson(self::API.'/people')->assertOk()->assertJsonCount(1, 'people')->assertJsonPath('people.0.name', 'Alpha peer');
+        foreach ([$remote, $inactive] as $candidate) {
+            $this->postJson(self::API.'/conversations/direct', ['user_id' => (string) $candidate->id])
+                ->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        }
+
+        $b->update(['team' => 'beta']);
+        $this->actingAs($b)->getJson($path)->assertNotFound();
+        $this->getJson(self::API.'/search?q=Workspace')->assertOk()->assertJsonCount(0, 'messages');
+        config(['unknown017-messages.realtime.enabled' => true]);
+        $channel = $this->getJson(self::API.'/bootstrap')->assertOk()->json('realtime.channel');
+        $this->assertSame(Realtime::channel(hash('sha256', 'beta'), Context::encode((string) $b->id)), $channel);
+        $this->assertNotSame(Realtime::channel(hash('sha256', 'alpha'), Context::encode((string) $b->id)), $channel);
+        $this->assertLessThan(164, strlen('private-'.$channel));
+    }
+}
+
+final class TeamDirectory extends EloquentDirectory
+{
+    public function workspace(Request $request, Authenticatable $viewer): string
+    {
+        return $viewer->team;
+    }
+
+    protected function visibleUsers(Context $context): Builder
+    {
+        return parent::visibleUsers($context)->where('team', $context->viewer->team);
+    }
+}

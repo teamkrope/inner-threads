@@ -1,0 +1,23 @@
+{
+  "name": "@unknown017/messages-widget",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/Js/*.test.js",
+    "test:browser": "node tests/Browser/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  },
+  "version": "1.0.0-beta.1",
+  "exports": {
+    ".": "./resources/assets/widget.js",
+    "./auto": "./resources/assets/auto.js",
+    "./styles.css": "./resources/assets/messages.css"
+  },
+  "files": [
+    "resources/assets",
+    "README.md",
+    "LICENSE"
+  ]
+}
