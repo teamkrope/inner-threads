@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 
 final class Membership extends Model
 {
-    protected $table = 'inner_threads_memberships';
+    protected $table = 'tkit_memberships';
 
     protected $guarded = [];
 

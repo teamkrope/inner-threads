@@ -38,7 +38,7 @@ Fresh installs can follow the README. If an app already installed `unknown017/la
 
 Carry any custom settings or encryption keys from `config/unknown017-messages.php` over to `config/inner-threads.php`. Rename environment settings from `MESSAGES_*` to `INNER_THREADS_*` on your next deployment. Existing encryption and realtime variables continue to work, with the new variable names taking precedence. Keep the same workspace identifiers, user IDs, encryption keys and filesystem disks.
 
-Run `php artisan migrate` to rename the existing tables in place. Messages, memberships and attachment paths carry over. Republish `inner-threads-assets`, switch your Blade component to `<x-inner-threads::widget />`, and update any custom integrations to the new namespaces, URLs or event names before restoring traffic. Rollback renames upgraded tables back when the original migration is present in the migration ledger.
+Run `php artisan migrate` to rename the existing tables in place to `tkit_*`. Messages, memberships and attachment paths carry over. Republish `inner-threads-assets`, switch your Blade component to `<x-inner-threads::widget />`, and update any custom integrations to the new namespaces, URLs or event names before restoring traffic. Rolling back the prefix migration restores the `inner_threads_*` table names. The earlier migration also supports returning upgraded placeholder installs to `u017_*`.
 
 ## Beta release checklist
 

@@ -12,7 +12,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 
 final class Message extends Model
 {
-    protected $table = 'inner_threads_messages';
+    protected $table = 'tkit_messages';
 
     protected $guarded = [];
 
@@ -43,8 +43,8 @@ final class Message extends Model
     public function scopeNotHiddenFor(Builder $query, string $actor): Builder
     {
         return $query->whereNotExists(fn (QueryBuilder $hidden) => $hidden
-            ->from('inner_threads_hidden_messages')
-            ->whereColumn('message_id', 'inner_threads_messages.id')
+            ->from('tkit_hidden_messages')
+            ->whereColumn('message_id', 'tkit_messages.id')
             ->where('actor', $actor));
     }
 }

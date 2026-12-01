@@ -11,7 +11,7 @@ final class Attachment extends Model
 {
     public $timestamps = false;
 
-    protected $table = 'inner_threads_attachments';
+    protected $table = 'tkit_attachments';
 
     protected $guarded = [];
 

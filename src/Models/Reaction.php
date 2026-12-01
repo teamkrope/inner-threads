@@ -10,7 +10,7 @@ final class Reaction extends Model
 {
     public $timestamps = false;
 
-    protected $table = 'inner_threads_reactions';
+    protected $table = 'tkit_reactions';
 
     protected $guarded = [];
 }

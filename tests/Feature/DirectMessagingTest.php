@@ -47,7 +47,7 @@ final class DirectMessagingTest extends TestCase
 
         $this->postJson(self::API."/conversations/{$chat}/messages", ['text' => 'Retry with the same key', 'client_id' => $key])
             ->assertOk()->assertJsonPath('message.id', $first)->assertJsonPath('message.text', 'Confidential alpha');
-        $this->assertDatabaseCount('inner_threads_messages', 2);
+        $this->assertDatabaseCount('tkit_messages', 2);
 
         $this->actingAs($bilal)->getJson(self::API.'/conversations')->assertOk()
             ->assertJsonPath('unread_total', 2)->assertJsonPath('conversations.0.latest.text', 'Second note');
@@ -104,7 +104,7 @@ final class DirectMessagingTest extends TestCase
         $this->actingAs($amina)->getJson("{$base}/{$first}")->assertOk()->assertJsonPath('message.text', 'Edited words');
         $this->deleteJson("{$base}/{$first}", ['scope' => 'everyone'])->assertNoContent();
         $this->getJson("{$base}/{$first}")->assertOk()->assertJsonPath('message.text', null);
-        $this->assertDatabaseHas('inner_threads_messages', ['id' => $first, 'body' => null, 'encrypted' => false]);
+        $this->assertDatabaseHas('tkit_messages', ['id' => $first, 'body' => null, 'encrypted' => false]);
         $this->getJson(self::API.'/search?q=Edited')->assertOk()->assertJsonCount(0, 'messages');
     }
 
@@ -114,7 +114,7 @@ final class DirectMessagingTest extends TestCase
         $old = $this->send($chat, 'Old key');
         config(['inner-threads.encryption.enabled' => false]);
         $plain = $this->send($chat, 'Plaintext mode');
-        $this->assertDatabaseHas('inner_threads_messages', ['id' => $plain, 'body' => 'Plaintext mode', 'encrypted' => false]);
+        $this->assertDatabaseHas('tkit_messages', ['id' => $plain, 'body' => 'Plaintext mode', 'encrypted' => false]);
         $this->getJson(self::API."/conversations/{$chat}/messages")->assertOk()->assertJsonPath('messages.0.text', 'Old key');
 
         config([
@@ -124,7 +124,7 @@ final class DirectMessagingTest extends TestCase
         ]);
         $this->app->forgetInstance(BodyCipher::class);
         $this->artisan('inner-threads:reencrypt', ['--dry-run' => true])->assertExitCode(0);
-        $this->assertDatabaseHas('inner_threads_messages', ['id' => $plain, 'encrypted' => false]);
+        $this->assertDatabaseHas('tkit_messages', ['id' => $plain, 'encrypted' => false]);
         $this->artisan('inner-threads:reencrypt', ['--force' => true])->assertExitCode(0);
         config(['inner-threads.encryption.previous_keys' => []]);
         $this->app->forgetInstance(BodyCipher::class);
@@ -132,7 +132,7 @@ final class DirectMessagingTest extends TestCase
             ->assertJsonPath('messages.0.id', $old)
             ->assertJsonPath('messages.0.text', 'Old key')
             ->assertJsonPath('messages.1.text', 'Plaintext mode');
-        $this->assertDatabaseHas('inner_threads_messages', ['id' => $plain, 'encrypted' => true]);
+        $this->assertDatabaseHas('tkit_messages', ['id' => $plain, 'encrypted' => true]);
     }
 
     public function test_feature_flags_and_edit_windows_are_enforced_on_the_server(): void

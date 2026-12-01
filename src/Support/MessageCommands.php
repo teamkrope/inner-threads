@@ -114,7 +114,7 @@ final class MessageCommands
             $message = $this->access->message($own, $messageId);
             if ($type === 'me') {
                 MessageRules::requireFeature('delete_for_me');
-                DB::table('inner_threads_hidden_messages')->insertOrIgnore(['message_id' => $messageId, 'actor' => $context->actor]);
+                DB::table('tkit_hidden_messages')->insertOrIgnore(['message_id' => $messageId, 'actor' => $context->actor]);
 
                 return [$context->actor];
             }

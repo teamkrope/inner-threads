@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class Conversation extends Model
 {
-    protected $table = 'inner_threads_conversations';
+    protected $table = 'tkit_conversations';
 
     protected $guarded = [];
 

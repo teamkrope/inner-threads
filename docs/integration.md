@@ -72,7 +72,7 @@ To override labels and server previews, publish the translation files with `php 
 
 ## Data and retention
 
-The migration creates `inner_threads_*` tables in the host's default database. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
+The migrations leave six `tkit_*` tables in the host's default database. Existing `inner_threads_*` tables are renamed in place. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
 
 When a group is archived, its records and files are retained and its API access is closed. Deleting a message for everyone clears its body, attachment records, mentions and reactions while keeping a tombstone for continuity. The attachment file is removed after the transaction commits. Host monitoring should track storage deletion errors, and hosts using external backups or object versioning should apply their own retention rules there.
 

@@ -28,7 +28,7 @@ final class ConversationCommands
         return DB::transaction(function () use ($context, $participants, $pair): Conversation {
             $scope = ['workspace' => $context->workspace, 'direct_key' => $pair];
 
-            DB::table('inner_threads_conversations')->insertOrIgnore([
+            DB::table('tkit_conversations')->insertOrIgnore([
                 ...$scope,
                 'type' => 'direct',
                 'created_at' => now(),

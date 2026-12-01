@@ -47,7 +47,7 @@ final class GroupMessagingTest extends TestCase
         $this->actingAs($later)->getJson("{$path}/messages/{$new}")->assertNotFound();
         $this->actingAs($member)->deleteJson($path)->assertNoContent();
         $this->getJson($path)->assertNotFound();
-        $this->assertDatabaseCount('inner_threads_messages', 2);
+        $this->assertDatabaseCount('tkit_messages', 2);
     }
 
     public function test_workspace_and_directory_rules_apply_to_discovery_and_existing_records(): void

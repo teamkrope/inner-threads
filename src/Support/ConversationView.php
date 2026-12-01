@@ -45,9 +45,9 @@ final class ConversationView
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->directory->profiles($context, $profileIds);
 
-        $latestQuery = $this->visibleMessages($context)->whereIn('inner_threads_messages.conversation_id', $conversations->modelKeys());
-        $messageId = $latestQuery->getGrammar()->wrap('inner_threads_messages.id');
-        $latestIds = $latestQuery->groupBy('inner_threads_messages.conversation_id')
+        $latestQuery = $this->visibleMessages($context)->whereIn('tkit_messages.conversation_id', $conversations->modelKeys());
+        $messageId = $latestQuery->getGrammar()->wrap('tkit_messages.id');
+        $latestIds = $latestQuery->groupBy('tkit_messages.conversation_id')
             ->selectRaw("MAX({$messageId}) as latest_id")->pluck('latest_id');
         $latest = Message::query()->whereKey($latestIds->all())->get()->keyBy('conversation_id');
 
@@ -90,25 +90,25 @@ final class ConversationView
     private function unreadCounts(Context $context, ?int $conversation = null): \Illuminate\Support\Collection
     {
         return $this->visibleMessages($context)
-            ->join('inner_threads_conversations', 'inner_threads_conversations.id', '=', 'inner_threads_messages.conversation_id')
-            ->where('inner_threads_conversations.workspace', $context->workspace)
-            ->whereNull('inner_threads_conversations.archived_at')
-            ->whereNull('inner_threads_messages.deleted_at')
-            ->where('inner_threads_messages.sender', '!=', $context->actor)
-            ->whereColumn('inner_threads_messages.id', '>', 'own.read_through')
-            ->when($conversation !== null, fn (Builder $query) => $query->where('inner_threads_messages.conversation_id', $conversation))
-            ->groupBy('inner_threads_messages.conversation_id')
-            ->select('inner_threads_messages.conversation_id')->selectRaw('COUNT(*) as count')
+            ->join('tkit_conversations', 'tkit_conversations.id', '=', 'tkit_messages.conversation_id')
+            ->where('tkit_conversations.workspace', $context->workspace)
+            ->whereNull('tkit_conversations.archived_at')
+            ->whereNull('tkit_messages.deleted_at')
+            ->where('tkit_messages.sender', '!=', $context->actor)
+            ->whereColumn('tkit_messages.id', '>', 'own.read_through')
+            ->when($conversation !== null, fn (Builder $query) => $query->where('tkit_messages.conversation_id', $conversation))
+            ->groupBy('tkit_messages.conversation_id')
+            ->select('tkit_messages.conversation_id')->selectRaw('COUNT(*) as count')
             ->pluck('count', 'conversation_id');
     }
 
     private function visibleMessages(Context $context): Builder
     {
-        return DB::table('inner_threads_messages')->join('inner_threads_memberships as own', 'own.conversation_id', '=', 'inner_threads_messages.conversation_id')
+        return DB::table('tkit_messages')->join('tkit_memberships as own', 'own.conversation_id', '=', 'tkit_messages.conversation_id')
             ->where('own.actor', $context->actor)
-            ->whereColumn('inner_threads_messages.id', '>', 'own.visible_after')
-            ->whereNotExists(fn (Builder $hidden) => $hidden->from('inner_threads_hidden_messages')
-                ->whereColumn('message_id', 'inner_threads_messages.id')->where('actor', $context->actor));
+            ->whereColumn('tkit_messages.id', '>', 'own.visible_after')
+            ->whereNotExists(fn (Builder $hidden) => $hidden->from('tkit_hidden_messages')
+                ->whereColumn('message_id', 'tkit_messages.id')->where('actor', $context->actor));
     }
 
     private function profile(array $profiles, string $actor): array

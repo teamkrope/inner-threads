@@ -75,9 +75,9 @@ final class DirectoryController
         $chats = $this->access->inbox($context);
         $messages = Message::query()->whereIn('conversation_id', (clone $chats)->select('id'))
             ->whereNull('deleted_at')->whereNotNull('body')->notHiddenFor($context->actor)
-            ->whereExists(fn (Builder $query) => $query->from('inner_threads_memberships')
-                ->whereColumn('conversation_id', 'inner_threads_messages.conversation_id')
-                ->whereColumn('inner_threads_messages.id', '>', 'visible_after')->where('actor', $context->actor))
+            ->whereExists(fn (Builder $query) => $query->from('tkit_memberships')
+                ->whereColumn('conversation_id', 'tkit_messages.conversation_id')
+                ->whereColumn('tkit_messages.id', '>', 'visible_after')->where('actor', $context->actor))
             ->orderByDesc('id')->limit($scan + 1)->get();
         $results = [];
         foreach ($messages->take($scan) as $message) {
