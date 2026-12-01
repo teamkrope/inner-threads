@@ -40,10 +40,10 @@ Carry any custom settings or encryption keys from `config/unknown017-messages.ph
 
 Run `php artisan migrate` to rename the existing tables in place to `tkit_*`. Messages, memberships and attachment paths carry over. Republish `inner-threads-assets`, switch your Blade component to `<x-inner-threads::widget />`, and update any custom integrations to the new namespaces, URLs or event names before restoring traffic. Rolling back the prefix migration restores the `inner_threads_*` table names. The earlier migration also supports returning upgraded placeholder installs to `u017_*`.
 
-## Beta release checklist
+## Release checklist
 
 1. Verify that GitHub's test workflow passes for the release commit and that migrations, route cache, config cache and asset publishing work in a fresh host app.
 2. Update the changelog, lock relevant browser dependencies and write release notes for any settings or migration steps.
-3. Create the GitHub release and the `v1.0.0-beta.1` tag from the verified commit. Composer uses the Git tag as the version source.
-4. Install the exact beta in a separate host app and commit that app's Composer lockfile. Keep future updates in dependency PRs with tests.
-5. To open distribution later, make the source public and submit the Composer package to Packagist. If you also publish browser assets through npm or a CDN, publish the same versioned build and use pinned asset URLs.
+3. Create the GitHub release and a version tag from the verified commit. Composer uses the Git tag as the version source.
+4. Install the exact version in a separate host app and commit that app's Composer lockfile. Keep future updates in dependency PRs with tests.
+5. Verify the new version appears on Packagist. The browser assets are distributed with each Composer release.

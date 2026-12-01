@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-beta.1
+## 1.0.0 · 2026-12-01
 
 - Initial Inner Threads Laravel package and responsive Blade widget.
 - Direct and group messaging, permissions, replies, reactions, mentions, receipts, search and private attachments.

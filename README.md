@@ -2,20 +2,26 @@
 
 Add internal direct and group messaging to a Laravel app. The package provides a Blade widget, a JSON API and a browser JavaScript client. Each app uses its own users, database, storage and broadcasting configuration.
 
-**Beta target** `v1.0.0-beta.1`. Laravel 12 and 13 are the supported targets for new installs. The package also allows Laravel 10.48+ and 11 for legacy integration. Those framework versions are outside Laravel security support, and Composer can block new installs of affected versions.
+Laravel 12 and 13 are the supported targets for new installs. The package also allows Laravel 10.48+ and 11 for legacy integration. Those framework versions are outside Laravel security support, and Composer can block new installs of affected versions.
 
 ## Install in your project
 
-The package is distributed through its GitHub repository during the beta. Give the host or CI read access to the repository before installing.
+Install with Composer. If Packagist is unavailable, add the public GitHub VCS repository as shown below.
 
 ```bash
-composer config repositories.inner-threads vcs https://github.com/huzaifaasim017/inner-threads
-composer require teamkrope/inner-threads:dev-main
+composer require teamkrope/inner-threads:^1.0
 php artisan migrate
 php artisan vendor:publish --tag=inner-threads-assets --force
 ```
 
-Once the beta tag is available, install the reproducible `1.0.0-beta.1` version instead of following `dev-main`. For local development, use a Composer `path` repository pointing to your checkout.
+To install using GitHub directly, configure the repository before requiring the package.
+
+```bash
+composer config repositories.inner-threads vcs https://github.com/teamkrope/inner-threads
+composer require teamkrope/inner-threads:^1.0
+```
+
+For local development, use a Composer `path` repository pointing to your checkout.
 
 Add the component to an authenticated Blade layout.
 
