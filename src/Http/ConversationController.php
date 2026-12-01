@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Http;
+namespace TeamKrope\InnerThreads\Http;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,10 +11,10 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
-use Unknown017\Messages\Support\Context;
-use Unknown017\Messages\Support\ConversationAccess;
-use Unknown017\Messages\Support\ConversationCommands;
-use Unknown017\Messages\Support\ConversationView;
+use TeamKrope\InnerThreads\Support\Context;
+use TeamKrope\InnerThreads\Support\ConversationAccess;
+use TeamKrope\InnerThreads\Support\ConversationCommands;
+use TeamKrope\InnerThreads\Support\ConversationView;
 
 final class ConversationController
 {
@@ -28,7 +28,7 @@ final class ConversationController
     {
         $data = $request->validate(['cursor' => ['nullable', 'string', 'max:500']]);
         $context = Context::fromRequest($request);
-        $limit = max(1, min(60, (int) config('unknown017-messages.messages.inbox_page_size')));
+        $limit = max(1, min(60, (int) config('inner-threads.messages.inbox_page_size')));
         $cursor = null;
         if (isset($data['cursor'])) {
             try {

@@ -1,6 +1,6 @@
-# Messages JSON API v1
+# Inner Threads JSON API v1
 
-Base path `/messages/api/v1` by default. Requests use the host app's middleware. Send `Accept: application/json`, use the host's session cookie and include `X-CSRF-TOKEN` on writes under web middleware. Endpoint details assume the default feature flags.
+Base path `/inner-threads/api/v1` by default. Requests use the host app's middleware. Send `Accept: application/json`, use the host's session cookie and include `X-CSRF-TOKEN` on writes under web middleware. Endpoint details assume the default feature flags.
 
 | Method and path | Request and response |
 | --- | --- |

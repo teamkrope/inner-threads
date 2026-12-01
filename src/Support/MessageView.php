@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Database\Eloquent\Collection;
-use Unknown017\Messages\Contracts\UserDirectory;
-use Unknown017\Messages\Models\Attachment;
-use Unknown017\Messages\Models\Conversation;
-use Unknown017\Messages\Models\Membership;
-use Unknown017\Messages\Models\Message;
-use Unknown017\Messages\Models\Reaction;
+use TeamKrope\InnerThreads\Contracts\UserDirectory;
+use TeamKrope\InnerThreads\Models\Attachment;
+use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\Membership;
+use TeamKrope\InnerThreads\Models\Message;
+use TeamKrope\InnerThreads\Models\Reaction;
 
 final class MessageView
 {
@@ -44,7 +44,7 @@ final class MessageView
                 'conversation_id' => $message->conversation_id,
                 'client_id' => $message->sender === $context->actor ? $message->client_id : null,
                 'sender_id' => $sender,
-                'sender_name' => $profiles[$sender]['name'] ?? __('unknown017-messages::widget.unknown_user'),
+                'sender_name' => $profiles[$sender]['name'] ?? __('inner-threads::widget.unknown_user'),
                 'sender_avatar_url' => $profiles[$sender]['avatar_url'] ?? null,
                 'is_mine' => $message->sender === $context->actor,
                 'text' => $deleted ? null : $this->cipher->read($message),
@@ -54,10 +54,10 @@ final class MessageView
                 'mentions' => $deleted ? [] : array_map([Context::class, 'decode'], $message->mentions ?? []),
                 'reply_to' => $reply ? [
                     'id' => $reply->id,
-                    'sender_name' => $profiles[Context::decode($reply->sender)]['name'] ?? __('unknown017-messages::widget.unknown_user'),
+                    'sender_name' => $profiles[Context::decode($reply->sender)]['name'] ?? __('inner-threads::widget.unknown_user'),
                     'text' => $reply->deleted_at
-                        ? __('unknown017-messages::widget.message_deleted')
-                        : mb_substr($this->cipher->read($reply) ?? __('unknown017-messages::widget.attachment'), 0, 140),
+                        ? __('inner-threads::widget.message_deleted')
+                        : mb_substr($this->cipher->read($reply) ?? __('inner-threads::widget.attachment'), 0, 140),
                 ] : null,
                 'attachments' => $deleted || ! MessageRules::enabled('attachments')
                     ? []
@@ -84,9 +84,9 @@ final class MessageView
             'name' => $attachment->name,
             'bytes' => $attachment->bytes,
             'mime_type' => $attachment->mime_type,
-            'download_url' => route('unknown017.messages.attachments.download', ['attachmentId' => $attachment->id], false),
+            'download_url' => route('inner-threads.attachments.download', ['attachmentId' => $attachment->id], false),
             'preview_url' => Attachments::canPreview($attachment)
-                ? route('unknown017.messages.attachments.preview', ['attachmentId' => $attachment->id], false)
+                ? route('inner-threads.attachments.preview', ['attachmentId' => $attachment->id], false)
                 : null,
         ];
     }

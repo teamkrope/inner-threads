@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Http;
+namespace TeamKrope\InnerThreads\Http;
 
 use Closure;
 use Illuminate\Http\Request;

@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Tests\Feature;
+namespace TeamKrope\InnerThreads\Tests\Feature;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
-use Unknown017\Messages\Models\Attachment;
-use Unknown017\Messages\Tests\TestCase;
+use TeamKrope\InnerThreads\Models\Attachment;
+use TeamKrope\InnerThreads\Tests\TestCase;
 
 final class AttachmentTest extends TestCase
 {

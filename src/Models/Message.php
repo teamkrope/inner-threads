@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Models;
+namespace TeamKrope\InnerThreads\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +12,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 
 final class Message extends Model
 {
-    protected $table = 'u017_messages';
+    protected $table = 'inner_threads_messages';
 
     protected $guarded = [];
 
@@ -43,8 +43,8 @@ final class Message extends Model
     public function scopeNotHiddenFor(Builder $query, string $actor): Builder
     {
         return $query->whereNotExists(fn (QueryBuilder $hidden) => $hidden
-            ->from('u017_hidden_messages')
-            ->whereColumn('message_id', 'u017_messages.id')
+            ->from('inner_threads_hidden_messages')
+            ->whereColumn('message_id', 'inner_threads_messages.id')
             ->where('actor', $actor));
     }
 }

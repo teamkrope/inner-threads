@@ -2,24 +2,24 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Tests;
+namespace TeamKrope\InnerThreads\Tests;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as Orchestra;
-use Unknown017\Messages\MessagesServiceProvider;
+use TeamKrope\InnerThreads\InnerThreadsServiceProvider;
 
 abstract class TestCase extends Orchestra
 {
     use DatabaseMigrations;
 
-    protected const API = '/messages/api/v1';
+    protected const API = '/inner-threads/api/v1';
 
     protected function getPackageProviders($app): array
     {
-        return [MessagesServiceProvider::class];
+        return [InnerThreadsServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void
@@ -31,10 +31,10 @@ abstract class TestCase extends Orchestra
                 'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
             ],
             'auth.providers.users.model' => DemoUser::class,
-            'unknown017-messages.users.active_column' => 'active',
-            'unknown017-messages.routing.read_throttle' => null,
-            'unknown017-messages.routing.write_throttle' => null,
-            'unknown017-messages.routing.send_throttle' => null,
+            'inner-threads.users.active_column' => 'active',
+            'inner-threads.routing.read_throttle' => null,
+            'inner-threads.routing.write_throttle' => null,
+            'inner-threads.routing.send_throttle' => null,
         ]);
     }
 

@@ -1,5 +1,5 @@
 {
-  "name": "@unknown017/messages-widget",
+  "name": "@teamkrope/inner-threads",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
   "exports": {
     ".": "./resources/assets/widget.js",
     "./auto": "./resources/assets/auto.js",
-    "./styles.css": "./resources/assets/messages.css"
+    "./styles.css": "./resources/assets/inner-threads.css"
   },
   "files": [
     "resources/assets",

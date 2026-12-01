@@ -1,6 +1,6 @@
 {
-    "name": "unknown017/laravel-messages",
-    "description": "Self-hosted direct and group messaging for Laravel, with an embeddable browser widget.",
+    "name": "teamkrope/inner-threads",
+    "description": "Internal direct and group messaging for Laravel, with an embeddable browser widget.",
     "type": "library",
     "license": "MIT",
     "keywords": ["laravel", "messaging", "chat", "blade", "encryption"],
@@ -19,17 +19,17 @@
     },
     "autoload": {
         "psr-4": {
-            "Unknown017\\Messages\\": "src/"
+            "TeamKrope\\InnerThreads\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Unknown017\\Messages\\Tests\\": "tests/"
+            "TeamKrope\\InnerThreads\\Tests\\": "tests/"
         }
     },
     "extra": {
         "laravel": {
-            "providers": ["Unknown017\\Messages\\MessagesServiceProvider"]
+            "providers": ["TeamKrope\\InnerThreads\\InnerThreadsServiceProvider"]
         }
     },
     "scripts": {

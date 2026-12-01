@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
-use Unknown017\Messages\Contracts\UserDirectory;
-use Unknown017\Messages\Models\Conversation;
-use Unknown017\Messages\Models\Membership;
-use Unknown017\Messages\Models\Message;
+use TeamKrope\InnerThreads\Contracts\UserDirectory;
+use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\Membership;
+use TeamKrope\InnerThreads\Models\Message;
 
 final class ConversationView
 {
@@ -45,9 +45,9 @@ final class ConversationView
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->directory->profiles($context, $profileIds);
 
-        $latestQuery = $this->visibleMessages($context)->whereIn('u017_messages.conversation_id', $conversations->modelKeys());
-        $messageId = $latestQuery->getGrammar()->wrap('u017_messages.id');
-        $latestIds = $latestQuery->groupBy('u017_messages.conversation_id')
+        $latestQuery = $this->visibleMessages($context)->whereIn('inner_threads_messages.conversation_id', $conversations->modelKeys());
+        $messageId = $latestQuery->getGrammar()->wrap('inner_threads_messages.id');
+        $latestIds = $latestQuery->groupBy('inner_threads_messages.conversation_id')
             ->selectRaw("MAX({$messageId}) as latest_id")->pluck('latest_id');
         $latest = Message::query()->whereKey($latestIds->all())->get()->keyBy('conversation_id');
 
@@ -59,7 +59,7 @@ final class ConversationView
             $result = [
                 'id' => $chat->id,
                 'type' => $chat->type,
-                'title' => $chat->type === 'direct' ? ($profile['name'] ?? __('unknown017-messages::widget.unknown_user')) : $chat->title,
+                'title' => $chat->type === 'direct' ? ($profile['name'] ?? __('inner-threads::widget.unknown_user')) : $chat->title,
                 'avatar_url' => $profile['avatar_url'] ?? null,
                 'member_count' => $chat->members->count(),
                 'role' => $own?->role,
@@ -90,40 +90,40 @@ final class ConversationView
     private function unreadCounts(Context $context, ?int $conversation = null): \Illuminate\Support\Collection
     {
         return $this->visibleMessages($context)
-            ->join('u017_conversations', 'u017_conversations.id', '=', 'u017_messages.conversation_id')
-            ->where('u017_conversations.workspace', $context->workspace)
-            ->whereNull('u017_conversations.archived_at')
-            ->whereNull('u017_messages.deleted_at')
-            ->where('u017_messages.sender', '!=', $context->actor)
-            ->whereColumn('u017_messages.id', '>', 'own.read_through')
-            ->when($conversation !== null, fn (Builder $query) => $query->where('u017_messages.conversation_id', $conversation))
-            ->groupBy('u017_messages.conversation_id')
-            ->select('u017_messages.conversation_id')->selectRaw('COUNT(*) as count')
+            ->join('inner_threads_conversations', 'inner_threads_conversations.id', '=', 'inner_threads_messages.conversation_id')
+            ->where('inner_threads_conversations.workspace', $context->workspace)
+            ->whereNull('inner_threads_conversations.archived_at')
+            ->whereNull('inner_threads_messages.deleted_at')
+            ->where('inner_threads_messages.sender', '!=', $context->actor)
+            ->whereColumn('inner_threads_messages.id', '>', 'own.read_through')
+            ->when($conversation !== null, fn (Builder $query) => $query->where('inner_threads_messages.conversation_id', $conversation))
+            ->groupBy('inner_threads_messages.conversation_id')
+            ->select('inner_threads_messages.conversation_id')->selectRaw('COUNT(*) as count')
             ->pluck('count', 'conversation_id');
     }
 
     private function visibleMessages(Context $context): Builder
     {
-        return DB::table('u017_messages')->join('u017_memberships as own', 'own.conversation_id', '=', 'u017_messages.conversation_id')
+        return DB::table('inner_threads_messages')->join('inner_threads_memberships as own', 'own.conversation_id', '=', 'inner_threads_messages.conversation_id')
             ->where('own.actor', $context->actor)
-            ->whereColumn('u017_messages.id', '>', 'own.visible_after')
-            ->whereNotExists(fn (Builder $hidden) => $hidden->from('u017_hidden_messages')
-                ->whereColumn('message_id', 'u017_messages.id')->where('actor', $context->actor));
+            ->whereColumn('inner_threads_messages.id', '>', 'own.visible_after')
+            ->whereNotExists(fn (Builder $hidden) => $hidden->from('inner_threads_hidden_messages')
+                ->whereColumn('message_id', 'inner_threads_messages.id')->where('actor', $context->actor));
     }
 
     private function profile(array $profiles, string $actor): array
     {
         $id = Context::decode($actor);
 
-        return $profiles[$id] ?? ['id' => $id, 'name' => __('unknown017-messages::widget.unknown_user'), 'avatar_url' => null];
+        return $profiles[$id] ?? ['id' => $id, 'name' => __('inner-threads::widget.unknown_user'), 'avatar_url' => null];
     }
 
     private function preview(Message $message): string
     {
         if ($message->deleted_at !== null) {
-            return __('unknown017-messages::widget.message_deleted');
+            return __('inner-threads::widget.message_deleted');
         }
 
-        return mb_substr($this->cipher->read($message) ?? __('unknown017-messages::widget.attachment'), 0, 140);
+        return mb_substr($this->cipher->read($message) ?? __('inner-threads::widget.attachment'), 0, 140);
     }
 }

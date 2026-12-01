@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Models;
+namespace TeamKrope\InnerThreads\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,7 +11,7 @@ final class Attachment extends Model
 {
     public $timestamps = false;
 
-    protected $table = 'u017_attachments';
+    protected $table = 'inner_threads_attachments';
 
     protected $guarded = [];
 

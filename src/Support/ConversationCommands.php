@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Unknown017\Messages\Contracts\UserDirectory;
-use Unknown017\Messages\Models\Conversation;
-use Unknown017\Messages\Models\Membership;
+use TeamKrope\InnerThreads\Contracts\UserDirectory;
+use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\Membership;
 
 final class ConversationCommands
 {
@@ -28,7 +28,7 @@ final class ConversationCommands
         return DB::transaction(function () use ($context, $participants, $pair): Conversation {
             $scope = ['workspace' => $context->workspace, 'direct_key' => $pair];
 
-            DB::table('u017_conversations')->insertOrIgnore([
+            DB::table('inner_threads_conversations')->insertOrIgnore([
                 ...$scope,
                 'type' => 'direct',
                 'created_at' => now(),
@@ -94,7 +94,7 @@ final class ConversationCommands
             foreach ($new as $actor) {
                 $conversation->members()->create([
                     'actor' => $actor,
-                    'visible_after' => config('unknown017-messages.groups.history_for_new_members') ? 0 : $conversation->last_message_id,
+                    'visible_after' => config('inner-threads.groups.history_for_new_members') ? 0 : $conversation->last_message_id,
                     'joined_after' => $conversation->last_message_id,
                     'delivered_through' => $conversation->last_message_id,
                     'read_through' => $conversation->last_message_id,
@@ -140,7 +140,7 @@ final class ConversationCommands
             $leave = $person === null || $person === $context->id;
 
             if ($leave) {
-                abort_unless(config('unknown017-messages.groups.allow_member_leave'), 403);
+                abort_unless(config('inner-threads.groups.allow_member_leave'), 403);
                 if ($own->role === 'owner') {
                     throw ValidationException::withMessages(['user_id' => 'Transfer ownership before leaving the group.']);
                 }
@@ -203,7 +203,7 @@ final class ConversationCommands
 
     private function requireCapacity(int $members): void
     {
-        $limit = max(2, min(200, (int) config('unknown017-messages.groups.max_members')));
+        $limit = max(2, min(200, (int) config('inner-threads.groups.max_members')));
         if ($members > $limit) {
             throw ValidationException::withMessages(['user_ids' => "This group can have at most {$limit} members."]);
         }

@@ -5,17 +5,17 @@ const pathFor = id => 'conversations/' + id;
 
 function dialog(widget, title, body) {
     const parent = widget.refs.dialog;
-    const id = 'u17m-dialog-' + (++nextDialog);
+    const id = 'inner-threads-dialog-' + (++nextDialog);
     const heading = element('h3', '', title);
     heading.id = id;
     const close = iconButton(widget.t('close'), '×', () => parent.close());
-    const status = element('p', 'u17m-dialog-status');
+    const status = element('p', 'inner-threads-dialog-status');
     status.hidden = true;
     status.setAttribute('role', 'status');
     widget.dialogStatus = status;
 
     parent.setAttribute('aria-labelledby', id);
-    parent.replaceChildren(element('header', 'u17m-dialog-head', heading, close), body, status);
+    parent.replaceChildren(element('header', 'inner-threads-dialog-head', heading, close), body, status);
     if (!parent.open) parent.showModal();
 
     return parent;
@@ -35,10 +35,10 @@ async function perform(widget, control, callback) {
 }
 
 export function confirmAction(widget, prompt, label, callback) {
-    const cancel = button(widget.t('cancel'), 'u17m-button', () => widget.refs.dialog.close());
-    const confirm = button(widget.t(label), 'u17m-button u17m-danger');
-    const body = element('div', 'u17m-dialog-body', element('p', 'u17m-confirm-text', widget.t(prompt)),
-        element('div', 'u17m-dialog-actions', cancel, confirm));
+    const cancel = button(widget.t('cancel'), 'inner-threads-button', () => widget.refs.dialog.close());
+    const confirm = button(widget.t(label), 'inner-threads-button inner-threads-danger');
+    const body = element('div', 'inner-threads-dialog-body', element('p', 'inner-threads-confirm-text', widget.t(prompt)),
+        element('div', 'inner-threads-dialog-actions', cancel, confirm));
     const parent = dialog(widget, widget.t(label), body);
     confirm.addEventListener('click', () => void perform(widget, confirm, async () => {
         await callback();
@@ -58,15 +58,15 @@ export function showPicker(widget, conversation = null) {
     const name = input(t('group_name'), 'text');
     name.maxLength = 100;
     name.hidden = true;
-    const list = element('div', 'u17m-people');
-    const chosen = element('div', 'u17m-picker-chips');
-    const toggle = button(t('create_group'), 'u17m-button');
+    const list = element('div', 'inner-threads-people');
+    const chosen = element('div', 'inner-threads-picker-chips');
+    const toggle = button(t('create_group'), 'inner-threads-button');
     toggle.hidden = adding || !widget.config.features.groups;
-    const submit = button(t(adding ? 'add_members' : 'create_group'), 'u17m-button u17m-primary');
+    const submit = button(t(adding ? 'add_members' : 'create_group'), 'inner-threads-button inner-threads-primary');
     submit.hidden = !group;
     submit.disabled = true;
-    const body = element('div', 'u17m-dialog-body', search, name, chosen, list,
-        element('div', 'u17m-dialog-actions', toggle, submit));
+    const body = element('div', 'inner-threads-dialog-body', search, name, chosen, list,
+        element('div', 'inner-threads-dialog-actions', toggle, submit));
     const parent = dialog(widget, t(adding ? 'add_members' : 'new'), body);
 
     let results = [];
@@ -81,7 +81,7 @@ export function showPicker(widget, conversation = null) {
     const paint = () => {
         const personRows = results.filter(person => !already.has(person.id)).map(person => {
             const isSelected = selected.has(person.id);
-            const row = button('', 'u17m-person', () => {
+            const row = button('', 'inner-threads-person', () => {
                 if (!group) {
                     void perform(widget, row, () => widget.startDirect(person.id));
                     return;
@@ -96,16 +96,16 @@ export function showPicker(widget, conversation = null) {
             if (group) row.setAttribute('aria-pressed', String(isSelected));
             row.append(avatar(person.name, person.avatar_url, { small: true }), element('span', '', person.name));
             if (isSelected) {
-                const checkmark = element('span', 'u17m-checkmark', '✓');
+                const checkmark = element('span', 'inner-threads-checkmark', '✓');
                 checkmark.setAttribute('aria-hidden', 'true');
                 row.append(checkmark);
             }
             return row;
         });
 
-        list.replaceChildren(...(personRows.length ? personRows : [element('p', 'u17m-subtle', t(loading ? 'loading' : 'no_people'))]));
+        list.replaceChildren(...(personRows.length ? personRows : [element('p', 'inner-threads-subtle', t(loading ? 'loading' : 'no_people'))]));
         chosen.replaceChildren(...[...selected.values()].map(person =>
-            button(person.name + ' ×', 'u17m-choice', () => {
+            button(person.name + ' ×', 'inner-threads-choice', () => {
                 selected.delete(person.id);
                 paint();
             })));
@@ -169,7 +169,7 @@ export function showPicker(widget, conversation = null) {
 export function showSettings(widget, chat) {
     const { t } = widget;
     const path = pathFor(chat.id);
-    const body = element('div', 'u17m-dialog-body');
+    const body = element('div', 'inner-threads-dialog-body');
     const parent = dialog(widget, t('settings'), body);
     const refresh = async () => {
         const { conversation } = await widget.client.get(path);
@@ -190,37 +190,37 @@ export function showSettings(widget, chat) {
         const name = input(t('group_name'), 'text');
         name.maxLength = 100;
         name.value = chat.title;
-        const rename = button(t('save'), 'u17m-button u17m-primary');
+        const rename = button(t('save'), 'inner-threads-button inner-threads-primary');
         rename.addEventListener('click', () => void perform(widget, rename, async () => {
             const { conversation } = await widget.client.write('PATCH', path, { title: name.value.trim() });
             widget.applyConversation(conversation);
             await refresh();
         }));
-        body.append(element('div', 'u17m-settings-line', name, rename));
+        body.append(element('div', 'inner-threads-settings-line', name, rename));
     }
 
-    const add = chat.can_manage ? button(t('add_members'), 'u17m-button', () => showPicker(widget, chat)) : null;
-    body.append(element('div', 'u17m-section-head', element('h4', '', t('members')), add));
-    const list = element('div', 'u17m-settings-members');
+    const add = chat.can_manage ? button(t('add_members'), 'inner-threads-button', () => showPicker(widget, chat)) : null;
+    body.append(element('div', 'inner-threads-section-head', element('h4', '', t('members')), add));
+    const list = element('div', 'inner-threads-settings-members');
     for (const member of chat.members) {
-        const row = element('div', 'u17m-member',
+        const row = element('div', 'inner-threads-member',
             avatar(member.name, member.avatar_url, { small: true }),
-            element('div', 'u17m-member-info', element('strong', '', member.name), element('span', 'u17m-subtle', t(member.role))),
+            element('div', 'inner-threads-member-info', element('strong', '', member.name), element('span', 'inner-threads-subtle', t(member.role))),
         );
         if (chat.can_manage && !member.is_me && member.role !== 'owner') {
-            const actions = element('details', 'u17m-member-options');
-            const summary = element('summary', 'u17m-icon-button', '⋯');
+            const actions = element('details', 'inner-threads-member-options');
+            const summary = element('summary', 'inner-threads-icon-button', '⋯');
             summary.setAttribute('aria-label', t('settings') + ' ' + member.name);
-            const menu = element('div', 'u17m-action-items');
+            const menu = element('div', 'inner-threads-action-items');
             if (chat.role === 'owner') {
-                const promote = button(t(member.role === 'admin' ? 'demote' : 'promote'), 'u17m-action');
+                const promote = button(t(member.role === 'admin' ? 'demote' : 'promote'), 'inner-threads-action');
                 promote.addEventListener('click', () => void perform(widget, promote, async () => {
                     await widget.client.write('PATCH', path + '/members', {
                         user_id: member.id, role: member.role === 'admin' ? 'member' : 'admin',
                     });
                     await refresh();
                 }));
-                menu.append(promote, button(t('transfer'), 'u17m-action', () =>
+                menu.append(promote, button(t('transfer'), 'inner-threads-action', () =>
                     confirmAction(widget, 'transfer_check', 'transfer', async () => {
                         const response = await widget.client.write('PATCH', path + '/members', { user_id: member.id, role: 'owner' });
                         widget.applyConversation(response.conversation);
@@ -229,7 +229,7 @@ export function showSettings(widget, chat) {
             }
 
             if (chat.role === 'owner' || member.role !== 'admin') {
-                menu.append(button(t('remove'), 'u17m-action', () => confirmAction(widget, 'remove_check', 'remove', async () => {
+                menu.append(button(t('remove'), 'inner-threads-action', () => confirmAction(widget, 'remove_check', 'remove', async () => {
                     await widget.client.write('DELETE', path + '/members', { user_id: member.id });
                     const result = await widget.client.get(path);
                     widget.applyConversation(result.conversation);
@@ -253,10 +253,10 @@ export function showSettings(widget, chat) {
         await widget.loadInbox();
     };
     if (chat.role === 'owner' && chat.can_manage) {
-        body.append(button(t('archive'), 'u17m-button u17m-danger',
+        body.append(button(t('archive'), 'inner-threads-button inner-threads-danger',
             () => confirmAction(widget, 'archive_check', 'archive', () => removeChat())));
     } else if (widget.config.features.groups && widget.config.groups.allow_member_leave) {
-        body.append(button(t('leave'), 'u17m-button',
+        body.append(button(t('leave'), 'inner-threads-button',
             () => confirmAction(widget, 'leave_check', 'leave', () => removeChat('/members'))));
     }
 }
@@ -264,12 +264,12 @@ export function showSettings(widget, chat) {
 export function showMentions(widget, conversation) {
     const { t } = widget;
     const selected = new Set(widget.mentions);
-    const list = element('div', 'u17m-people');
+    const list = element('div', 'inner-threads-people');
     const options = [];
     const all = element('input', '');
     all.type = 'checkbox';
     all.checked = Boolean(widget.mentionAll);
-    list.append(element('label', 'u17m-mention-option', all, t('mention_all')));
+    list.append(element('label', 'inner-threads-mention-option', all, t('mention_all')));
 
     for (const member of conversation.members.filter(member => !member.is_me)) {
         const choice = element('input', '');
@@ -278,19 +278,19 @@ export function showMentions(widget, conversation) {
         choice.disabled = all.checked;
         choice.addEventListener('change', () => choice.checked ? selected.add(member.id) : selected.delete(member.id));
         options.push(choice);
-        list.append(element('label', 'u17m-mention-option', choice, member.name));
+        list.append(element('label', 'inner-threads-mention-option', choice, member.name));
     }
     all.addEventListener('change', () => {
         options.forEach(choice => { choice.disabled = all.checked; });
     });
 
-    const done = button(t('done'), 'u17m-button u17m-primary', () => {
+    const done = button(t('done'), 'inner-threads-button inner-threads-primary', () => {
         widget.mentionAll = all.checked;
         widget.mentions = all.checked ? new Set() : selected;
         widget.updateDraft();
         widget.refs.dialog.close();
         widget.refs.draft.focus();
     });
-    dialog(widget, t('select_mention'), element('div', 'u17m-dialog-body', list,
-        element('div', 'u17m-dialog-actions', done)));
+    dialog(widget, t('select_mention'), element('div', 'inner-threads-dialog-body', list,
+        element('div', 'inner-threads-dialog-actions', done)));
 }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Http;
+namespace TeamKrope\InnerThreads\Http;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -10,11 +10,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
-use Unknown017\Messages\Support\Context;
-use Unknown017\Messages\Support\ConversationAccess;
-use Unknown017\Messages\Support\MessageCommands;
-use Unknown017\Messages\Support\MessageRules;
-use Unknown017\Messages\Support\MessageView;
+use TeamKrope\InnerThreads\Support\Context;
+use TeamKrope\InnerThreads\Support\ConversationAccess;
+use TeamKrope\InnerThreads\Support\MessageCommands;
+use TeamKrope\InnerThreads\Support\MessageRules;
+use TeamKrope\InnerThreads\Support\MessageView;
 
 final class MessageController
 {
@@ -33,7 +33,7 @@ final class MessageController
         ]);
         $context = Context::fromRequest($request);
         [$conversation, $own] = $this->access->get($context, $conversationId);
-        $limit = (int) ($data['limit'] ?? max(1, min(100, (int) config('unknown017-messages.messages.page_size'))));
+        $limit = (int) ($data['limit'] ?? max(1, min(100, (int) config('inner-threads.messages.page_size'))));
         $forward = isset($data['after']);
         $messages = $this->access->history($own)
             ->when(isset($data['before']), fn (Builder $query) => $query->where('id', '<', $data['before']))
@@ -63,9 +63,9 @@ final class MessageController
 
     public function store(Request $request, int $conversationId): JsonResponse
     {
-        $maxFiles = max(1, min(10, (int) config('unknown017-messages.attachments.max_files')));
-        $kilobytes = max(1, (int) config('unknown017-messages.attachments.max_kilobytes'));
-        $types = implode(',', config('unknown017-messages.attachments.allowed_mime_types'));
+        $maxFiles = max(1, min(10, (int) config('inner-threads.attachments.max_files')));
+        $kilobytes = max(1, (int) config('inner-threads.attachments.max_kilobytes'));
+        $types = implode(',', config('inner-threads.attachments.allowed_mime_types'));
         $data = $request->validate([
             'text' => $this->textRule(false),
             'client_id' => ['nullable', 'uuid'],
@@ -105,7 +105,7 @@ final class MessageController
     public function react(Request $request, int $conversationId, int $messageId): JsonResponse
     {
         $data = $request->validate([
-            'emoji' => ['present', 'nullable', 'string', 'max:32', Rule::in(config('unknown017-messages.messages.reactions'))],
+            'emoji' => ['present', 'nullable', 'string', 'max:32', Rule::in(config('inner-threads.messages.reactions'))],
         ]);
         $context = Context::fromRequest($request);
         [$conversation, $own, $message] = $this->commands->react($context, $conversationId, $messageId, $data['emoji']);
@@ -129,7 +129,7 @@ final class MessageController
 
     private function textRule(bool $required): array
     {
-        $max = max(1, min(100000, (int) config('unknown017-messages.messages.max_length')));
+        $max = max(1, min(100000, (int) config('inner-threads.messages.max_length')));
 
         return [$required ? 'required' : 'nullable', 'string', 'max:'.$max];
     }

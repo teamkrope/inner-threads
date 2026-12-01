@@ -1,4 +1,4 @@
-import { createMessagesClient, echoSubscribe, messageFingerprint, messagePayload, newMessageId } from './client.js';
+import { createInnerThreadsClient, echoSubscribe, messageFingerprint, messagePayload, newMessageId } from './client.js';
 import { avatar, button, element, iconButton, renderMessage, scaffold, timeLabel } from './dom.js';
 import { confirmAction, showMentions, showPicker, showSettings } from './dialogs.js';
 
@@ -16,11 +16,11 @@ function stringsFrom(root) {
     }
 }
 
-export function mountMessages(root, options = {}) {
-    if (!(root instanceof HTMLElement)) throw new TypeError('Messages requires an HTML mount element.');
+export function mountInnerThreads(root, options = {}) {
+    if (!(root instanceof HTMLElement)) throw new TypeError('Inner Threads requires an HTML mount element.');
     if (mounted.has(root)) return mounted.get(root);
 
-    const widget = new MessagesWidget(root, options);
+    const widget = new InnerThreadsWidget(root, options);
     const handle = {
         open: id => widget.open(id),
         close: () => widget.close(),
@@ -35,22 +35,22 @@ export function mountMessages(root, options = {}) {
     return handle;
 }
 
-class MessagesWidget {
+class InnerThreadsWidget {
     constructor(root, options) {
         this.root = root;
-        this.label = options.label ?? root.dataset.label ?? 'Messages';
+        this.label = options.label ?? root.dataset.label ?? 'Inner Threads';
         this.locale = options.locale ?? root.dataset.locale;
         this.strings = { ...stringsFrom(root), ...options.strings };
         this.t = key => this.strings[key] ?? capitalize(key.replaceAll('_', ' '));
-        root.classList.add('u17m');
+        root.classList.add('inner-threads');
         root.dataset.mode = (options.mode ?? root.dataset.mode) === 'inline' ? 'inline' : 'floating';
         root.dataset.side = (options.side ?? root.dataset.side) === 'left' ? 'left' : 'right';
         const theme = options.theme ?? root.dataset.theme;
         root.dataset.theme = ['light', 'dark', 'auto'].includes(theme) ? theme : 'light';
         const accent = options.accent ?? root.dataset.accent;
-        if (typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty('--u17m-accent', accent);
+        if (typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty('--inner-threads-accent', accent);
 
-        this.client = options.client ?? createMessagesClient(options.api ?? root.dataset.api, {
+        this.client = options.client ?? createInnerThreadsClient(options.api ?? root.dataset.api, {
             csrf: options.csrf ?? (() => document.querySelector('meta[name="csrf-token"]')?.content || root.dataset.csrf),
             ...options.transport,
         });
@@ -124,7 +124,7 @@ class MessagesWidget {
         on(this.root, 'keydown', event => {
             if (event.key === 'Escape' && !r.dialog.open && this.isOpen && !this.inline && !event.defaultPrevented) this.close();
         });
-        on(this.root, 'unknown017:open', event => void this.open(event.detail?.conversationId));
+        on(this.root, 'inner-threads:open', event => void this.open(event.detail?.conversationId));
         on(document, 'visibilitychange', () => {
             if (!document.hidden) void this.refresh();
         });
@@ -309,38 +309,38 @@ class MessagesWidget {
         }
 
         const items = chats.map(chat => {
-            const item = button('', 'u17m-chat-row', () => void this.openChat(chat.id));
+            const item = button('', 'inner-threads-chat-row', () => void this.openChat(chat.id));
             item.setAttribute('aria-current', this.selected?.id === chat.id ? 'true' : 'false');
             const description = chat.latest?.text || (chat.type === 'group' ? this.t('group') : this.t('direct'));
-            const title = element('span', 'u17m-chat-title', chat.title);
-            const info = element('span', 'u17m-chat-info', title, element('span', 'u17m-chat-preview', description));
-            const count = chat.unread_count ? element('span', 'u17m-count', chat.unread_count > 99 ? '99+' : String(chat.unread_count)) : null;
+            const title = element('span', 'inner-threads-chat-title', chat.title);
+            const info = element('span', 'inner-threads-chat-info', title, element('span', 'inner-threads-chat-preview', description));
+            const count = chat.unread_count ? element('span', 'inner-threads-count', chat.unread_count > 99 ? '99+' : String(chat.unread_count)) : null;
             const time = chat.latest ? element('span', '', timeLabel(chat.latest.created_at, this.locale, { month: 'short', day: 'numeric' })) : null;
-            item.append(avatar(chat.title, chat.avatar_url), info, element('span', 'u17m-chat-meta', time, count));
+            item.append(avatar(chat.title, chat.avatar_url), info, element('span', 'inner-threads-chat-meta', time, count));
 
             return item;
         });
-        if (!items.length) items.push(element('p', 'u17m-subtle u17m-inbox-empty', this.t(this.isUnreadOnly ? 'no_results' : 'no_threads')));
-        if (this.nextCursor) items.push(button(this.t('load_more'), 'u17m-button u17m-load', () => void this.moreInbox()));
+        if (!items.length) items.push(element('p', 'inner-threads-subtle inner-threads-inbox-empty', this.t(this.isUnreadOnly ? 'no_results' : 'no_threads')));
+        if (this.nextCursor) items.push(button(this.t('load_more'), 'inner-threads-button inner-threads-load', () => void this.moreInbox()));
         this.refs.inbox.replaceChildren(...items);
     }
 
     renderSearch() {
         const hits = this.searchHits;
         if (!hits) {
-            this.refs.inbox.replaceChildren(element('p', 'u17m-subtle u17m-inbox-empty', this.t('loading')));
+            this.refs.inbox.replaceChildren(element('p', 'inner-threads-subtle inner-threads-inbox-empty', this.t('loading')));
             return;
         }
 
         const sections = [];
         const add = (title, list, make) => {
-            if (list.length) sections.push(element('h4', 'u17m-search-label', this.t(title)), ...list.map(make));
+            if (list.length) sections.push(element('h4', 'inner-threads-search-label', this.t(title)), ...list.map(make));
         };
-        add('people', hits.people, person => button(person.name, 'u17m-result', () => void this.startDirect(person.id)));
-        add('groups', hits.groups, chat => button(chat.title, 'u17m-result', () => void this.openChat(chat.id)));
-        add('messages', hits.messages, message => button(message.text, 'u17m-result', () => void this.openChat(message.conversation_id, message.id)));
-        if (!sections.length) sections.push(element('p', 'u17m-subtle u17m-inbox-empty', this.t('no_results')));
-        if (hits.message_scan_truncated) sections.push(element('p', 'u17m-subtle u17m-inbox-empty', this.t('search_recent')));
+        add('people', hits.people, person => button(person.name, 'inner-threads-result', () => void this.startDirect(person.id)));
+        add('groups', hits.groups, chat => button(chat.title, 'inner-threads-result', () => void this.openChat(chat.id)));
+        add('messages', hits.messages, message => button(message.text, 'inner-threads-result', () => void this.openChat(message.conversation_id, message.id)));
+        if (!sections.length) sections.push(element('p', 'inner-threads-subtle inner-threads-inbox-empty', this.t('no_results')));
+        if (hits.message_scan_truncated) sections.push(element('p', 'inner-threads-subtle inner-threads-inbox-empty', this.t('search_recent')));
         this.refs.inbox.replaceChildren(...sections);
     }
 
@@ -428,7 +428,7 @@ class MessagesWidget {
         if (this.headerKey !== key) {
             this.headerKey = key;
             r.peer.replaceChildren(avatar(chat.title, chat.avatar_url), element('div', '',
-                element('h3', '', chat.title), element('span', 'u17m-subtle', description),
+                element('h3', '', chat.title), element('span', 'inner-threads-subtle', description),
             ));
         }
         r.attach.hidden = !this.config.features.attachments;
@@ -539,8 +539,8 @@ class MessagesWidget {
         const previousHeight = timeline.scrollHeight;
         const previousTop = timeline.scrollTop;
         const items = [];
-        if (this.jumped) items.push(button(this.t('latest'), 'u17m-button u17m-load', () => void this.openChat(this.selected.id)));
-        if (this.nextBefore) items.push(button(this.t('load_older'), 'u17m-button u17m-load', () => void this.moreHistory()));
+        if (this.jumped) items.push(button(this.t('latest'), 'inner-threads-button inner-threads-load', () => void this.openChat(this.selected.id)));
+        if (this.nextBefore) items.push(button(this.t('load_older'), 'inner-threads-button inner-threads-load', () => void this.moreHistory()));
 
         let day = '';
         const messages = this.ordered();
@@ -548,14 +548,14 @@ class MessagesWidget {
             const label = timeLabel(message.created_at, this.locale, { dateStyle: 'medium' });
             if (day !== label) {
                 day = label;
-                items.push(element('div', 'u17m-date', label));
+                items.push(element('div', 'inner-threads-date', label));
             }
             items.push(renderMessage(message, {
                 t: this.t, config: this.config, client: this.client, locale: this.locale,
                 action: (kind, entry, value) => this.messageAction(kind, entry, value),
             }));
         }
-        if (!messages.length) items.push(element('p', 'u17m-subtle u17m-no-messages', this.t('no_messages')));
+        if (!messages.length) items.push(element('p', 'inner-threads-subtle inner-threads-no-messages', this.t('no_messages')));
         timeline.replaceChildren(...items);
 
         if (keepBottom) timeline.scrollTop = timeline.scrollHeight;
@@ -584,8 +584,8 @@ class MessagesWidget {
         const message = this.refs.timeline.querySelector('[data-message-id="' + Number(id) + '"]');
         if (!message) return false;
         message.scrollIntoView({ block: 'center' });
-        message.classList.add('u17m-highlight');
-        setTimeout(() => message.classList.remove('u17m-highlight'), 1700);
+        message.classList.add('inner-threads-highlight');
+        setTimeout(() => message.classList.remove('inner-threads-highlight'), 1700);
         return true;
     }
 
@@ -623,7 +623,7 @@ class MessagesWidget {
         r.draft.style.height = Math.min(120, r.draft.scrollHeight) + 'px';
 
         const chips = [];
-        const chip = (label, remove) => element('div', 'u17m-chip', element('span', '', label), iconButton(this.t('remove') + ' ' + label, '×', remove));
+        const chip = (label, remove) => element('div', 'inner-threads-chip', element('span', '', label), iconButton(this.t('remove') + ' ' + label, '×', remove));
         if (this.reply) chips.push(chip(this.t('replying') + ' ' + this.reply.sender_name, () => {
             this.reply = null;
             this.updateDraft();
@@ -763,7 +763,7 @@ class MessagesWidget {
     restoreNotifications() {
         if (!this.config.features.browser_notifications || !('Notification' in window)) return;
         this.refs.notifications.hidden = false;
-        this.notificationKey = 'u017-notify:' + new URL(this.client.base).pathname + ':' + this.config.user.id;
+        this.notificationKey = 'inner-threads-notify:' + new URL(this.client.base).pathname + ':' + this.config.user.id;
         try {
             this.notificationsEnabled = Notification.permission === 'granted' && localStorage.getItem(this.notificationKey) === '1';
         } catch {
@@ -832,8 +832,8 @@ class MessagesWidget {
             return;
         }
         this.status(text, true);
-        if (!this.ready) this.refs.status.append(button(this.t('retry'), 'u17m-button', () => void this.boot()));
+        if (!this.ready) this.refs.status.append(button(this.t('retry'), 'inner-threads-button', () => void this.boot()));
     }
 }
 
-export { createMessagesClient, echoSubscribe } from './client.js';
+export { createInnerThreadsClient, echoSubscribe } from './client.js';

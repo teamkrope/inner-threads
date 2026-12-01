@@ -1,9 +1,9 @@
-import { mountMessages } from './widget.js';
+import { mountInnerThreads } from './widget.js';
 
-for (const element of document.querySelectorAll('[data-unknown017-messages]')) {
+for (const element of document.querySelectorAll('[data-inner-threads]')) {
     try {
-        mountMessages(element);
+        mountInnerThreads(element);
     } catch (error) {
-        console.error('Could not mount Unknown017 Messages.', error);
+        console.error('Could not mount Inner Threads.', error);
     }
 }

@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('_messages-smoke')->group(function (): void {
+Route::prefix('_inner-threads-smoke')->group(function (): void {
     $guardFixture = static function (Request $request): void {
         abort_unless(app()->isLocal() && in_array($request->ip(), ['127.0.0.1', '::1'], true), 404);
     };
@@ -18,9 +18,9 @@ Route::prefix('_messages-smoke')->group(function (): void {
         return Blade::render(<<<'BLADE'
             <!doctype html>
             <html lang="en">
-              <head><title>Messages smoke test sign-in</title></head>
+              <head><title>Inner Threads smoke test sign-in</title></head>
               <body>
-                <form action="/_messages-smoke/login" method="post">
+                <form action="/_inner-threads-smoke/login" method="post">
                   @csrf
                   <label>Email <input name="email" type="email" required></label>
                   <label>Password <input name="password" type="password" required></label>
@@ -37,7 +37,7 @@ Route::prefix('_messages-smoke')->group(function (): void {
         abort_unless(Auth::attempt($credentials), 401);
         $request->session()->regenerate();
 
-        return redirect('/_messages-smoke/widget');
+        return redirect('/_inner-threads-smoke/widget');
     });
 
     Route::get('widget', function (Request $request) use ($guardFixture): string {
@@ -50,13 +50,13 @@ Route::prefix('_messages-smoke')->group(function (): void {
               <head>
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <meta name="csrf-token" content="{{ csrf_token() }}">
-                <title>Unknown017 Messages smoke test</title>
+                <title>Inner Threads smoke test</title>
               </head>
               <body style="background: #edeee8; color: #203930; font: 15px system-ui; margin: 0">
                 <main style="max-width: 960px; margin: 35px auto; padding: 0 18px">
-                    <h1>Messages sandbox</h1>
+                    <h1>Inner Threads sandbox</h1>
                     <p>{{ auth()->user()->name }}</p>
-                    <x-unknown017-messages::widget :mode="$mode" />
+                    <x-inner-threads::widget :mode="$mode" />
                 </main>
               </body>
             </html>

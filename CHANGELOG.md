@@ -2,7 +2,7 @@
 
 ## 1.0.0-beta.1
 
-- Initial standalone Laravel Messages package and responsive Blade widget.
+- Initial Inner Threads Laravel package and responsive Blade widget.
 - Direct and group messaging, permissions, replies, reactions, mentions, receipts, search and private attachments.
 - Configurable authenticated encryption at rest, previous keys and an Artisan rotation command.
 - Workspace-aware user directory, private Laravel broadcasts, polling fallback, light/dark themes and grouped configuration.

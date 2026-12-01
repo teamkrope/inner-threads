@@ -2,21 +2,21 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Tests\Feature;
+namespace TeamKrope\InnerThreads\Tests\Feature;
 
 use Illuminate\Broadcasting\BroadcastController;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
-use Unknown017\Messages\Events\ConversationChanged;
-use Unknown017\Messages\Support\Realtime;
-use Unknown017\Messages\Tests\TestCase;
+use TeamKrope\InnerThreads\Events\ConversationChanged;
+use TeamKrope\InnerThreads\Support\Realtime;
+use TeamKrope\InnerThreads\Tests\TestCase;
 
 final class RealtimeTest extends TestCase
 {
     public function test_private_channel_authentication_and_signal_audience(): void
     {
         config([
-            'unknown017-messages.realtime.enabled' => true,
+            'inner-threads.realtime.enabled' => true,
             'broadcasting.default' => 'redis',
             'broadcasting.connections.redis' => ['driver' => 'redis', 'connection' => 'default'],
         ]);

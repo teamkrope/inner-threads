@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Contracts;
+namespace TeamKrope\InnerThreads\Contracts;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
-use Unknown017\Messages\Support\Context;
+use TeamKrope\InnerThreads\Support\Context;
 
 interface UserDirectory
 {

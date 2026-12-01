@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
-use Unknown017\Messages\Models\Conversation;
-use Unknown017\Messages\Models\Membership;
-use Unknown017\Messages\Models\Message;
+use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\Membership;
+use TeamKrope\InnerThreads\Models\Message;
 
 final class MessageCommands
 {
@@ -114,7 +114,7 @@ final class MessageCommands
             $message = $this->access->message($own, $messageId);
             if ($type === 'me') {
                 MessageRules::requireFeature('delete_for_me');
-                DB::table('u017_hidden_messages')->insertOrIgnore(['message_id' => $messageId, 'actor' => $context->actor]);
+                DB::table('inner_threads_hidden_messages')->insertOrIgnore(['message_id' => $messageId, 'actor' => $context->actor]);
 
                 return [$context->actor];
             }

@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
-use Unknown017\Messages\Models\Message;
+use TeamKrope\InnerThreads\Models\Message;
 
 final class MessageRules
 {
     public static function enabled(string $feature): bool
     {
-        return (bool) config("unknown017-messages.features.{$feature}");
+        return (bool) config("inner-threads.features.{$feature}");
     }
 
     public static function requireFeature(string $feature): void
@@ -33,7 +33,7 @@ final class MessageRules
 
     private static function canChange(Message $message, string $actor, string $key): bool
     {
-        $minutes = config("unknown017-messages.messages.{$key}");
+        $minutes = config("inner-threads.messages.{$key}");
 
         return $message->deleted_at === null && $message->sender === $actor
             && ($minutes === null || now()->lte($message->created_at->copy()->addMinutes((int) $minutes)));

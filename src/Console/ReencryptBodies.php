@@ -2,23 +2,23 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Console;
+namespace TeamKrope\InnerThreads\Console;
 
 use Illuminate\Console\Command;
 use Throwable;
-use Unknown017\Messages\Models\Message;
-use Unknown017\Messages\Support\BodyCipher;
+use TeamKrope\InnerThreads\Models\Message;
+use TeamKrope\InnerThreads\Support\BodyCipher;
 
 final class ReencryptBodies extends Command
 {
-    protected $signature = 'messages:reencrypt {--dry-run : Check readability and count rows without writing} {--force : Run without interactive confirmation}';
+    protected $signature = 'inner-threads:reencrypt {--dry-run : Check readability and count rows without writing} {--force : Run without interactive confirmation}';
 
-    protected $description = 'Encrypt plaintext message bodies and rotate existing ciphertext to the current Messages key';
+    protected $description = 'Encrypt plaintext message bodies and rotate existing ciphertext to the current Inner Threads key';
 
     public function handle(BodyCipher $cipher): int
     {
         $dryRun = (bool) $this->option('dry-run');
-        if (! $dryRun && ! $this->option('force') && ! $this->confirm('Re-encrypt all stored Messages bodies with the current key?')) {
+        if (! $dryRun && ! $this->option('force') && ! $this->confirm('Re-encrypt all stored Inner Threads message bodies with the current key?')) {
             return self::SUCCESS;
         }
 

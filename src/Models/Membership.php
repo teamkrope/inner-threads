@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Models;
+namespace TeamKrope\InnerThreads\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
 final class Membership extends Model
 {
-    protected $table = 'u017_memberships';
+    protected $table = 'inner_threads_memberships';
 
     protected $guarded = [];
 

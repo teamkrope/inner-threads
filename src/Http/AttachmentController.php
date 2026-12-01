@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Http;
+namespace TeamKrope\InnerThreads\Http;
 
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Unknown017\Messages\Models\Attachment;
-use Unknown017\Messages\Support\Attachments;
-use Unknown017\Messages\Support\Context;
-use Unknown017\Messages\Support\ConversationAccess;
-use Unknown017\Messages\Support\MessageRules;
+use TeamKrope\InnerThreads\Models\Attachment;
+use TeamKrope\InnerThreads\Support\Attachments;
+use TeamKrope\InnerThreads\Support\Context;
+use TeamKrope\InnerThreads\Support\ConversationAccess;
+use TeamKrope\InnerThreads\Support\MessageRules;
 
 final class AttachmentController
 {

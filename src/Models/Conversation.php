@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Models;
+namespace TeamKrope\InnerThreads\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class Conversation extends Model
 {
-    protected $table = 'u017_conversations';
+    protected $table = 'inner_threads_conversations';
 
     protected $guarded = [];
 

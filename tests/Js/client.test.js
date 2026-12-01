@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    createMessagesClient, echoSubscribe, messageFingerprint, messagePayload, MessagesError, newMessageId, safeHttpUrl,
+    createInnerThreadsClient, echoSubscribe, messageFingerprint, messagePayload, InnerThreadsError, newMessageId, safeHttpUrl,
 } from '../../resources/assets/client.js';
 
-const BASE = 'https://host.example/messages/api/v1';
+const BASE = 'https://host.example/inner-threads/api/v1';
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
     status, headers: { 'Content-Type': 'application/json' },
 });
 
 test('the default transport sends JSON, credentials, query and CSRF to the configured API', async () => {
     const calls = [];
-    const client = createMessagesClient(BASE, {
+    const client = createInnerThreadsClient(BASE, {
         csrf: () => 'test-token',
         fetcher: async (url, options) => {
             calls.push([url.href, options]);
@@ -38,7 +38,7 @@ test('multipart is left to the browser and path validation handles private files
     assert.equal(await payload.get('attachments[]').text(), 'Hello');
     assert.equal(messageFingerprint(parts), messageFingerprint({ ...parts }));
     assert.match(newMessageId(), /^[0-9a-f-]{36}$/i);
-    const client = createMessagesClient(BASE, {
+    const client = createInnerThreadsClient(BASE, {
         fetcher: async (_url, options) => {
             assert.equal(options.headers.get('Content-Type'), null);
             assert.equal(options.body, payload);
@@ -52,14 +52,14 @@ test('multipart is left to the browser and path validation handles private files
 });
 
 test('validation and expired-session failures surface with their HTTP status', async () => {
-    const client = createMessagesClient(BASE, { fetcher: async () => json({ errors: { text: ['Enter a message.'] } }, 422) });
+    const client = createInnerThreadsClient(BASE, { fetcher: async () => json({ errors: { text: ['Enter a message.'] } }, 422) });
     await assert.rejects(() => client.write('POST', 'send', {}), error => {
-        assert.ok(error instanceof MessagesError);
+        assert.ok(error instanceof InnerThreadsError);
         assert.equal(error.message, 'Enter a message.');
         assert.equal(error.status, 422);
         return true;
     });
-    const session = createMessagesClient(BASE, { fetcher: async () => new Response('<html>Login</html>') });
+    const session = createInnerThreadsClient(BASE, { fetcher: async () => new Response('<html>Login</html>') });
     await assert.rejects(() => session.get('bootstrap'), error => error.status === 401);
 });
 

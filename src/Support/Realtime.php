@@ -2,38 +2,38 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Broadcast;
 use RuntimeException;
 use Throwable;
-use Unknown017\Messages\Events\ConversationChanged;
+use TeamKrope\InnerThreads\Events\ConversationChanged;
 
 final class Realtime
 {
     public static function channel(string $workspace, string $actor): string
     {
-        $key = config('unknown017-messages.realtime.namespace') ?: config('app.key');
+        $key = config('inner-threads.realtime.namespace') ?: config('app.key');
         if (! is_string($key) || $key === '') {
-            throw new RuntimeException('Set MESSAGES_REALTIME_NAMESPACE or APP_KEY to enable the Messages broadcaster.');
+            throw new RuntimeException('Set INNER_THREADS_REALTIME_NAMESPACE or APP_KEY to enable the Inner Threads broadcaster.');
         }
 
-        return 'unknown017.messages.'.hash_hmac('sha256', $workspace.':'.$actor, $key);
+        return 'inner-threads.'.hash_hmac('sha256', $workspace.':'.$actor, $key);
     }
 
     public static function register(): void
     {
-        $guards = config('unknown017-messages.realtime.guards', []);
+        $guards = config('inner-threads.realtime.guards', []);
         Broadcast::channel(
-            'unknown017.messages.{recipient}',
+            'inner-threads.{recipient}',
             static function (Authenticatable $user, string $recipient): bool {
                 $context = Context::fromRequest(request(), $user);
 
                 return hash_equals(
                     self::channel($context->workspace, $context->actor),
-                    "unknown017.messages.{$recipient}",
+                    "inner-threads.{$recipient}",
                 );
             },
             $guards ? ['guards' => $guards] : [],
@@ -43,7 +43,7 @@ final class Realtime
     /** @param list<string> $actors */
     public function signal(string $workspace, array $actors, int $conversation, string $kind, ?int $message = null): void
     {
-        if (! config('unknown017-messages.realtime.enabled') || $actors === []) {
+        if (! config('inner-threads.realtime.enabled') || $actors === []) {
             return;
         }
 

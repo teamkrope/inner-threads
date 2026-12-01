@@ -1,8 +1,8 @@
-export class MessagesError extends Error {
+export class InnerThreadsError extends Error {
     constructor(status, payload) {
         const errors = payload?.errors ?? {};
         super(Object.values(errors).flat()[0] ?? payload?.message ?? '');
-        this.name = 'MessagesError';
+        this.name = 'InnerThreadsError';
         this.status = status;
         this.errors = errors;
     }
@@ -21,7 +21,7 @@ export function safeHttpUrl(value, base, sameOrigin = false) {
     }
 }
 
-export function createMessagesClient(api, {
+export function createInnerThreadsClient(api, {
     base = globalThis.document?.baseURI,
     credentials = 'same-origin',
     csrf = () => globalThis.document?.querySelector('meta[name="csrf-token"]')?.content,
@@ -29,13 +29,13 @@ export function createMessagesClient(api, {
     headers: extraHeaders,
 } = {}) {
     const baseUrl = safeHttpUrl(api, base);
-    if (!baseUrl || !fetcher) throw new TypeError('Messages requires an HTTP API URL and a fetch implementation.');
+    if (!baseUrl || !fetcher) throw new TypeError('Inner Threads requires an HTTP API URL and a fetch implementation.');
 
     async function request(path, { method = 'GET', params, data, signal } = {}) {
         const url = new URL(path.replace(/^\/+/, ''), baseUrl.replace(/\/$/, '') + '/');
         const apiUrl = new URL(baseUrl);
         if (url.origin !== apiUrl.origin || !url.pathname.startsWith(apiUrl.pathname.replace(/\/$/, '') + '/')) {
-            throw new TypeError('Messages request must stay within the configured API URL.');
+            throw new TypeError('Inner Threads request must stay within the configured API URL.');
         }
         for (const [key, value] of Object.entries(params ?? {})) {
             if (value !== null && value !== undefined) url.searchParams.set(key, value);
@@ -61,7 +61,7 @@ export function createMessagesClient(api, {
 
         const body = response.headers.get('content-type')?.includes('application/json')
             ? await response.json() : null;
-        if (!response.ok || body === null) throw new MessagesError(response.ok ? 401 : response.status, body);
+        if (!response.ok || body === null) throw new InnerThreadsError(response.ok ? 401 : response.status, body);
         return body;
     }
 

@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Database\Eloquent\Builder;
-use Unknown017\Messages\Models\Conversation;
-use Unknown017\Messages\Models\Membership;
-use Unknown017\Messages\Models\Message;
+use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\Membership;
+use TeamKrope\InnerThreads\Models\Message;
 
 final class ConversationAccess
 {

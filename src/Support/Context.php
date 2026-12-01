@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
-use Unknown017\Messages\Contracts\UserDirectory;
+use TeamKrope\InnerThreads\Contracts\UserDirectory;
 
 final class Context
 {
@@ -24,7 +24,7 @@ final class Context
     ) {
         $workspace = $directory->workspace($request, $viewer);
         if ($workspace === '') {
-            throw new InvalidArgumentException('The Messages workspace identifier cannot be empty.');
+            throw new InvalidArgumentException('The Inner Threads workspace identifier cannot be empty.');
         }
 
         $this->id = (string) $viewer->getAuthIdentifier();
@@ -43,7 +43,7 @@ final class Context
     public static function encode(string $id): string
     {
         if (! preg_match(self::ID_PATTERN, $id)) {
-            throw new InvalidArgumentException('Messages user IDs must be 1–96 printable ASCII characters without spaces.');
+            throw new InvalidArgumentException('Inner Threads user IDs must be 1–96 printable ASCII characters without spaces.');
         }
 
         // Hex preserves case-sensitive identity even on databases with case-insensitive collations.

@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-use Unknown017\Messages\Support\EloquentDirectory;
+use TeamKrope\InnerThreads\Support\EloquentDirectory;
 
 return [
     'enabled' => true,
 
     'routing' => [
-        'prefix' => 'messages/api/v1',
+        'prefix' => 'inner-threads/api/v1',
         'middleware' => ['web', 'auth'],
-        'read_throttle' => 'throttle:180,1,unknown017-read',
-        'write_throttle' => 'throttle:60,1,unknown017-write',
-        'send_throttle' => 'throttle:30,1,unknown017-send',
+        'read_throttle' => 'throttle:180,1,inner-threads-read',
+        'write_throttle' => 'throttle:60,1,inner-threads-write',
+        'send_throttle' => 'throttle:30,1,inner-threads-send',
     ],
 
     'directory' => EloquentDirectory::class,
@@ -26,10 +26,11 @@ return [
         'workspace' => 'default', // Scoped apps should supply their own UserDirectory.
     ],
 
+    // Accept the original environment names so an existing install can read its messages.
     'encryption' => [
-        'enabled' => env('MESSAGES_ENCRYPTION_ENABLED', true),
-        'key' => env('MESSAGES_ENCRYPTION_KEY'), // Dedicated key or fall back to APP_KEY.
-        'previous_keys' => array_values(array_filter(array_map('trim', explode(',', (string) env('MESSAGES_ENCRYPTION_PREVIOUS_KEYS', ''))))),
+        'enabled' => env('INNER_THREADS_ENCRYPTION_ENABLED', env('MESSAGES_ENCRYPTION_ENABLED', true)),
+        'key' => env('INNER_THREADS_ENCRYPTION_KEY', env('MESSAGES_ENCRYPTION_KEY')), // Dedicated key or fall back to APP_KEY.
+        'previous_keys' => array_values(array_filter(array_map('trim', explode(',', (string) env('INNER_THREADS_ENCRYPTION_PREVIOUS_KEYS', env('MESSAGES_ENCRYPTION_PREVIOUS_KEYS', '')))))),
     ],
 
     'features' => [
@@ -68,7 +69,7 @@ return [
 
     'attachments' => [
         'disk' => 'local', // Use a disk without public access.
-        'directory' => 'unknown017-messages',
+        'directory' => 'inner-threads',
         'max_files' => 4,
         'max_kilobytes' => 10240,
         'allowed_mime_types' => ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'],
@@ -76,19 +77,19 @@ return [
     ],
 
     'realtime' => [
-        'enabled' => env('MESSAGES_REALTIME_ENABLED', false),
-        'namespace' => env('MESSAGES_REALTIME_NAMESPACE'), // Defaults to a hash derived from APP_KEY.
+        'enabled' => env('INNER_THREADS_REALTIME_ENABLED', env('MESSAGES_REALTIME_ENABLED', false)),
+        'namespace' => env('INNER_THREADS_REALTIME_NAMESPACE', env('MESSAGES_REALTIME_NAMESPACE')), // Defaults to a hash derived from APP_KEY.
         'guards' => [],
         'poll_interval_ms' => 12000,
         'heartbeat_interval_ms' => 45000,
     ],
 
     'widget' => [
-        'asset_path' => 'vendor/unknown017-messages',
+        'asset_path' => 'vendor/inner-threads',
         'mode' => 'floating',
         'side' => 'right',
         'theme' => 'light',
         'accent' => '#137a66',
-        'brand' => 'Messages',
+        'brand' => 'Inner Threads',
     ],
 ];

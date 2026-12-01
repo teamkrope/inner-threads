@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -11,25 +11,25 @@ use RuntimeException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
-use Unknown017\Messages\Models\Attachment;
+use TeamKrope\InnerThreads\Models\Attachment;
 
 final class Attachments
 {
     public function store(Context $context, int $conversation, UploadedFile $file): array
     {
-        $disk = config('unknown017-messages.attachments.disk');
+        $disk = config('inner-threads.attachments.disk');
         if ($disk === 'public' || config("filesystems.disks.{$disk}.visibility") === 'public') {
-            throw new RuntimeException('Messages attachments require a private filesystem disk.');
+            throw new RuntimeException('Inner Threads attachments require a private filesystem disk.');
         }
 
-        $root = trim(config('unknown017-messages.attachments.directory'), '/');
+        $root = trim(config('inner-threads.attachments.directory'), '/');
         $directory = "{$root}/{$context->workspace}/{$conversation}";
         $name = preg_replace('/[\x00-\x1F\x7F\/\\\\]/u', '_', $file->getClientOriginalName()) ?: 'attachment';
         $mime = $file->getMimeType() ?: 'application/octet-stream';
         $bytes = (int) $file->getSize();
         $path = Storage::disk($disk)->putFileAs($directory, $file, (string) Str::uuid());
         if ($path === false) {
-            throw new RuntimeException('The Messages attachment could not be stored.');
+            throw new RuntimeException('The Inner Threads attachment could not be stored.');
         }
 
         return [
@@ -44,7 +44,7 @@ final class Attachments
     public static function canPreview(Attachment $attachment): bool
     {
         return MessageRules::enabled('attachments')
-            && config('unknown017-messages.attachments.image_preview')
+            && config('inner-threads.attachments.image_preview')
             && in_array($attachment->mime_type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true);
     }
 
@@ -61,7 +61,7 @@ final class Attachments
             function () use ($disk, $attachment): void {
                 $stream = $disk->readStream($attachment->path);
                 if (! is_resource($stream)) {
-                    throw new RuntimeException('The Messages attachment could not be read.');
+                    throw new RuntimeException('The Inner Threads attachment could not be read.');
                 }
                 try {
                     fpassthru($stream);
@@ -85,7 +85,7 @@ final class Attachments
         foreach ($files as $file) {
             try {
                 if (! Storage::disk($file['disk'])->delete($file['path'])) {
-                    throw new RuntimeException('Could not remove a Messages attachment from storage.');
+                    throw new RuntimeException('Could not remove an Inner Threads attachment from storage.');
                 }
             } catch (Throwable $exception) {
                 report($exception);

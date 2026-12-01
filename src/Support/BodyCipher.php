@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Support;
+namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Encryption\Encrypter;
 use RuntimeException;
-use Unknown017\Messages\Models\Message;
+use TeamKrope\InnerThreads\Models\Message;
 
 final class BodyCipher
 {
@@ -19,7 +19,7 @@ final class BodyCipher
     /** @return array{body: ?string, encrypted: bool} */
     public function store(?string $plain): array
     {
-        if ($plain === null || ! config('unknown017-messages.encryption.enabled')) {
+        if ($plain === null || ! config('inner-threads.encryption.enabled')) {
             return ['body' => $plain, 'encrypted' => false];
         }
 
@@ -65,14 +65,14 @@ final class BodyCipher
             }
         }
 
-        throw new DecryptException('The Messages body could not be decrypted using the configured keys.');
+        throw new DecryptException('The Inner Threads body could not be decrypted using the configured keys.');
     }
 
     /** @return list<Encrypter> */
     private function encrypters(): array
     {
-        $primary = config('unknown017-messages.encryption.key') ?: config('app.key');
-        $keys = [$primary, ...config('unknown017-messages.encryption.previous_keys', [])];
+        $primary = config('inner-threads.encryption.key') ?: config('app.key');
+        $keys = [$primary, ...config('inner-threads.encryption.previous_keys', [])];
         if ($this->encrypters !== null && $this->configuredKeys === $keys) {
             return $this->encrypters;
         }
@@ -84,7 +84,7 @@ final class BodyCipher
                 : $key;
 
             if (! is_string($decoded) || strlen($decoded) !== 32) {
-                throw new RuntimeException('Each Messages encryption key must contain 32 bytes. Use php artisan key:generate --show to create one.');
+                throw new RuntimeException('Each Inner Threads encryption key must contain 32 bytes. Use php artisan key:generate --show to create one.');
             }
 
             $encrypters[] = new Encrypter($decoded, 'AES-256-CBC');

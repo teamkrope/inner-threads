@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Tests\Feature;
+namespace TeamKrope\InnerThreads\Tests\Feature;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Unknown017\Messages\Support\Context;
-use Unknown017\Messages\Support\EloquentDirectory;
-use Unknown017\Messages\Support\Realtime;
-use Unknown017\Messages\Tests\TestCase;
+use TeamKrope\InnerThreads\Support\Context;
+use TeamKrope\InnerThreads\Support\EloquentDirectory;
+use TeamKrope\InnerThreads\Support\Realtime;
+use TeamKrope\InnerThreads\Tests\TestCase;
 
 final class GroupMessagingTest extends TestCase
 {
@@ -47,12 +47,12 @@ final class GroupMessagingTest extends TestCase
         $this->actingAs($later)->getJson("{$path}/messages/{$new}")->assertNotFound();
         $this->actingAs($member)->deleteJson($path)->assertNoContent();
         $this->getJson($path)->assertNotFound();
-        $this->assertDatabaseCount('u017_messages', 2);
+        $this->assertDatabaseCount('inner_threads_messages', 2);
     }
 
     public function test_workspace_and_directory_rules_apply_to_discovery_and_existing_records(): void
     {
-        config(['unknown017-messages.directory' => TeamDirectory::class]);
+        config(['inner-threads.directory' => TeamDirectory::class]);
         $a = $this->user('Alpha user');
         $b = $this->user('Alpha peer');
         $remote = $this->user('Beta user', ['team' => 'beta']);
@@ -69,7 +69,7 @@ final class GroupMessagingTest extends TestCase
         $b->update(['team' => 'beta']);
         $this->actingAs($b)->getJson($path)->assertNotFound();
         $this->getJson(self::API.'/search?q=Workspace')->assertOk()->assertJsonCount(0, 'messages');
-        config(['unknown017-messages.realtime.enabled' => true]);
+        config(['inner-threads.realtime.enabled' => true]);
         $channel = $this->getJson(self::API.'/bootstrap')->assertOk()->json('realtime.channel');
         $this->assertSame(Realtime::channel(hash('sha256', 'beta'), Context::encode((string) $b->id)), $channel);
         $this->assertNotSame(Realtime::channel(hash('sha256', 'alpha'), Context::encode((string) $b->id)), $channel);

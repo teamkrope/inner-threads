@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Unknown017\Messages\Events;
+namespace TeamKrope\InnerThreads\Events;
 
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -10,7 +10,7 @@ use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 
 final class ConversationChanged implements ShouldBroadcastNow, ShouldDispatchAfterCommit
 {
-    public const NAME = 'unknown017.messages.changed';
+    public const NAME = 'inner-threads.changed';
 
     /** @param list<PrivateChannel> $channels */
     public function __construct(
