@@ -15,6 +15,7 @@ use TeamKrope\InnerThreads\Support\Context;
 use TeamKrope\InnerThreads\Support\ConversationAccess;
 use TeamKrope\InnerThreads\Support\ConversationCommands;
 use TeamKrope\InnerThreads\Support\ConversationView;
+use TeamKrope\InnerThreads\Support\MessageRules;
 
 final class ConversationController
 {
@@ -26,8 +27,17 @@ final class ConversationController
 
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['cursor' => ['nullable', 'string', 'max:500']]);
+        $data = $request->validate([
+            'cursor' => ['nullable', 'string', 'max:500'],
+            'archived' => ['sometimes', 'boolean'],
+            'unread' => ['sometimes', 'boolean'],
+            'sync_unread' => ['sometimes', 'boolean'],
+            'notifications' => ['sometimes', 'boolean'],
+            'notifications_after' => ['nullable', 'integer', 'min:0'],
+        ]);
         $context = Context::fromRequest($request);
+        $unread = (bool) ($data['unread'] ?? false);
+        $archived = ! $unread && (bool) ($data['archived'] ?? false);
         $limit = max(1, min(60, (int) config('inner-threads.messages.inbox_page_size')));
         $cursor = null;
         if (isset($data['cursor'])) {
@@ -45,11 +55,22 @@ final class ConversationController
             }
         }
 
-        $page = $this->access->inbox($context)->orderByDesc('last_message_id')->orderByDesc('id')
+        $inbox = $this->access->inbox($context, $archived);
+        if ($unread) {
+            $inbox->whereIn('id', $this->access->unreadMessages($context)->select('tkit_messages.conversation_id'));
+        }
+        $page = $inbox->orderByDesc('last_message_id')->orderByDesc('id')
             ->cursorPaginate($limit, ['*'], 'cursor', $cursor);
+        $notifications = $cursor === null && ! $archived && ! $unread
+            && ($data['notifications'] ?? false) && MessageRules::enabled('browser_notifications');
+        $after = isset($data['notifications_after']) ? (int) $data['notifications_after'] : null;
 
         return response()->json([
-            ...$this->view->inbox($context, $page->getCollection()),
+            ...$this->view->inbox(
+                $context, $page->getCollection(), $archived,
+                notifications: $notifications, after: $after,
+                syncUnread: $cursor === null && ($data['sync_unread'] ?? false),
+            ),
             'next_cursor' => $page->nextCursor()?->encode(),
         ]);
     }
@@ -71,9 +92,21 @@ final class ConversationController
         return response()->json(['conversation' => $this->view->detail($context, $conversation)]);
     }
 
+    public function existingDirect(Request $request): JsonResponse
+    {
+        $data = $request->validate(['user_id' => ['required', 'string', 'regex:'.Context::ID_PATTERN]]);
+        $context = Context::fromRequest($request);
+        $conversation = $this->commands->existingDirect($context, $data['user_id']);
+
+        return response()->json(['conversation' => $conversation ? $this->view->detail($context, $conversation) : null]);
+    }
+
     public function group(Request $request): JsonResponse
     {
-        $data = $request->validate(['title' => ['required', 'string', 'max:100'], ...$this->peopleRules()]);
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:'.ConversationCommands::MAX_GROUP_TITLE_LENGTH],
+            ...$this->peopleRules(),
+        ]);
         $context = Context::fromRequest($request);
         $conversation = $this->commands->group($context, $data['title'], $data['user_ids']);
 
@@ -82,7 +115,7 @@ final class ConversationController
 
     public function rename(Request $request, int $conversationId): JsonResponse
     {
-        $data = $request->validate(['title' => ['required', 'string', 'max:100']]);
+        $data = $request->validate(['title' => ['required', 'string', 'max:'.ConversationCommands::MAX_GROUP_TITLE_LENGTH]]);
         $context = Context::fromRequest($request);
         $conversation = $this->commands->rename($context, $conversationId, $data['title']);
 
@@ -129,6 +162,14 @@ final class ConversationController
     {
         $data = $request->validate(['muted' => ['required', 'boolean']]);
         $this->commands->mute(Context::fromRequest($request), $conversationId, (bool) $data['muted']);
+
+        return response()->noContent();
+    }
+
+    public function memberArchive(Request $request, int $conversationId): Response
+    {
+        $data = $request->validate(['archived' => ['required', 'boolean']]);
+        $this->commands->archiveForMember(Context::fromRequest($request), $conversationId, (bool) $data['archived']);
 
         return response()->noContent();
     }

@@ -12,6 +12,8 @@ use TeamKrope\InnerThreads\Models\Membership;
 
 final class ConversationCommands
 {
+    public const MAX_GROUP_TITLE_LENGTH = 70;
+
     public function __construct(
         private readonly ConversationAccess $access,
         private readonly UserDirectory $directory,
@@ -20,10 +22,7 @@ final class ConversationCommands
 
     public function direct(Context $context, string $person): Conversation
     {
-        $this->requirePeople($context, [$person], 'user_id');
-        $participants = [$context->actor, Context::encode($person)];
-        sort($participants, SORT_STRING);
-        $pair = hash('sha256', implode(':', $participants));
+        [$participants, $pair] = $this->directPair($context, $person);
 
         return DB::transaction(function () use ($context, $participants, $pair): Conversation {
             $scope = ['workspace' => $context->workspace, 'direct_key' => $pair];
@@ -42,6 +41,13 @@ final class ConversationCommands
 
             return $conversation;
         }, 3);
+    }
+
+    public function existingDirect(Context $context, string $person): ?Conversation
+    {
+        [, $pair] = $this->directPair($context, $person);
+
+        return $this->access->inbox($context, null)->where('type', 'direct')->where('direct_key', $pair)->first();
     }
 
     public function group(Context $context, string $title, array $people): Conversation
@@ -173,9 +179,28 @@ final class ConversationCommands
 
     public function mute(Context $context, int $id, bool $muted): void
     {
-        DB::transaction(function () use ($context, $id, $muted): void {
-            [, $own] = $this->access->get($context, $id, true);
-            $own->update(['muted' => $muted]);
+        $this->updatePreferences($context, $id, ['muted' => $muted]);
+    }
+
+    public function archiveForMember(Context $context, int $id, bool $archived): void
+    {
+        $this->updatePreferences($context, $id, ['archived' => $archived]);
+    }
+
+    /** @param array<string, bool> $preferences */
+    private function updatePreferences(Context $context, int $id, array $preferences): void
+    {
+        DB::transaction(function () use ($context, $id, $preferences): void {
+            [$conversation, $own] = $this->access->get($context, $id, true);
+            foreach ($preferences as $name => $value) {
+                if ($own->{$name} && ! $value) {
+                    $own->notification_suppressed_through = max(
+                        $own->notification_suppressed_through,
+                        $conversation->last_message_id,
+                    );
+                }
+            }
+            $own->update($preferences);
         }, 3);
         $this->realtime->signal($context->workspace, [$context->actor], $id, 'preferences');
     }
@@ -189,6 +214,15 @@ final class ConversationCommands
         abort_unless($own->canManage(), 403);
 
         return [$conversation, $own];
+    }
+
+    private function directPair(Context $context, string $person): array
+    {
+        $this->requirePeople($context, [$person], 'user_id');
+        $participants = [$context->actor, Context::encode($person)];
+        sort($participants, SORT_STRING);
+
+        return [$participants, hash('sha256', implode(':', $participants))];
     }
 
     private function requirePeople(Context $context, array $people, string $field): void

@@ -17,7 +17,9 @@ final class Membership extends Model
         'joined_after' => 'integer',
         'delivered_through' => 'integer',
         'read_through' => 'integer',
+        'notification_suppressed_through' => 'integer',
         'muted' => 'boolean',
+        'archived' => 'boolean',
     ];
 
     public function canManage(): bool

@@ -7,25 +7,36 @@ Base path `/inner-threads/api/v1` by default. Requests use the host app's middle
 | `GET /bootstrap` | Returns current user, feature flags, limits, reactions and realtime settings. |
 | `GET /people?q=` | Searches the host's contactable directory by name. An empty query returns an initial list. |
 | `GET /search?q=` | Returns matching people, groups and recent accessible messages. `q` needs two characters. `message_scan_truncated` indicates that older history was outside the configured scan window. |
-| `GET /conversations?cursor=` | Paginated inbox, total unread count and opaque `next_cursor`. |
+| `GET /conversations?cursor=` | Paginated inbox, active-inbox unread total and opaque `next_cursor`. Use `unread=1` for unread active chats or `archived=1` for archived chats. Keep the filter on subsequent pages. |
 | `POST /conversations/direct` | `{ "user_id": "42" }`. Creates or reopens a direct conversation. |
-| `POST /conversations/group` | `{ "title": "Design", "user_ids": ["42", "51"] }`. Creates a group. The caller becomes its owner. |
+| `GET /conversations/direct?user_id=42` | Returns the existing direct conversation for a contactable user, including archived chats, or `{"conversation":null}`. |
+| `POST /conversations/group` | `{ "title": "Design", "user_ids": ["42", "51"] }`. Creates a group with a title of up to 70 characters. The caller becomes its owner. |
 | `GET /conversations/{id}` | Conversation summary and current members. |
-| `PATCH /conversations/{id}` | Update the group title. Requires an owner or admin. |
-| `DELETE /conversations/{id}` | Archive a group as its owner. Returns `204`. |
+| `PATCH /conversations/{id}` | Update the group title, up to 70 characters. Requires an owner or admin. |
+| `DELETE /conversations/{id}` | Close a group for all members as its owner. Returns `204`. |
 | `POST /conversations/{id}/members` | Add contactable users via `user_ids`. Requires an owner or admin. |
 | `PATCH /conversations/{id}/members` | Set `user_id` and `role` to `member`, `admin` or `owner`. Transferring ownership makes the old owner an admin. |
 | `DELETE /conversations/{id}/members` | Remove `user_id`, or omit it when leaving. Owners transfer ownership before leaving. |
 | `PUT /conversations/{id}/preferences` | `{ "muted": true }`. Controls the current user's browser notifications for the chat. |
+| `PUT /conversations/{id}/archive` | `{ "archived": true }` archives a direct or group chat for the current user. Send `false` to restore it. Returns `204`. |
 | `GET /conversations/{id}/messages` | Latest messages in chronological order. Use exclusive `before` or `after` IDs and optional `limit`. Returns `next_before` and `next_after` when there is another page in that direction. |
 | `GET /conversations/{id}/messages/{messageId}` | A single visible message and its current reactions and receipts. |
-| `POST /conversations/{id}/messages` | Send `text`, optional UUID `client_id`, optional `reply_to_id` and group `mentions` or `mention_all`. Send files as `attachments[]` with multipart form data. Returns `201`, or `200` with the original message when retrying its client ID. |
+| `POST /conversations/{id}/link-preview` | Look up a draft preview for an eligible public HTTP or HTTPS `url`. Returns `preview` with title, description, and an optional authorized thumbnail URL, or `null` if unavailable. |
+| `POST /conversations/{id}/messages` | Send `text`, optional UUID `client_id`, optional `reply_to_id` and group `mentions` or `mention_all`. Include a matching URL in `link_preview_url` to send a draft preview with the message. Send files as `attachments[]`, or a standalone recording as `voice_message`, with multipart form data. Supply `attachment_count` before file parts to reject incomplete uploads. Returns `201`, or `200` with the original message when retrying its client ID. |
 | `PATCH /conversations/{id}/messages/{messageId}` | Edit owned text within the edit window. Pass `mentions` to replace group mentions. |
 | `DELETE /conversations/{id}/messages/{messageId}` | Pass `scope` as `me` or `everyone`. The latter requires ownership and the configured time window. |
 | `PUT /conversations/{id}/messages/{messageId}/reaction` | Set `emoji` to a configured value, or `null` to remove the caller's reaction. |
-| `PUT /conversations/{id}/receipt` | Advance `read_through`, `delivered_through` or both to a visible message ID. The cursor is monotonic and read implies delivered. |
+| `PUT /conversations/{id}/receipt` | Advance `read_through`, `delivered_through` or both to a visible message ID. The cursor is monotonic and read implies delivered. Read updates also return the chat's remaining `unread_count`. |
 | `GET /attachments/{attachmentId}` | Authorized download as an attachment. |
-| `GET /attachments/{attachmentId}/preview` | Authorized inline preview for an enabled raster image type. |
+| `GET /attachments/{attachmentId}/preview` | Authorized inline image preview, video playback, or voice playback. Video and voice playback support byte ranges. |
+
+On an inbox's first page, `sync_unread=1` returns a sparse `unread_counts` map for its scope. Use it to refresh badges on already loaded pages. On the first active page, `notifications=1` establishes a `notification_cursor`. Send that starting cursor as `notifications_after` on later requests to get eligible unread message IDs per conversation. Use the IDs to avoid replaying browser alerts.
+
+Voice uploads can include `voice_duration_ms` and up to 32 `voice_waveform[]` peaks from 0 to 100. Voice attachments return these as `audio_duration_ms` and `audio_waveform`. These fields are optional for older clients and recordings.
+
+Inbox previews identify voice notes with `latest.is_voice` and include `latest.voice_duration_ms` when recorded. Use these fields to distinguish a voice note from ordinary text with the same wording.
+
+Sent messages expose the saved card as `link_preview`. On edit, send `link_preview_url: null` to remove the card. When the field is omitted, the existing preview stays as long as its URL is still in the edited text.
 
 Workspace, membership and message visibility are checked server-side. An inaccessible conversation or attachment returns `404`. A denied action in a visible conversation returns `403`. Validation failures return `422` with Laravel's field errors. Rate limits return `429`.
 

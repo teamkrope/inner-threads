@@ -17,19 +17,37 @@ final class ConversationView
     public function __construct(
         private readonly UserDirectory $directory,
         private readonly BodyCipher $cipher,
+        private readonly ConversationAccess $access,
     ) {}
 
-    public function inbox(Context $context, Collection $conversations): array
-    {
-        $counts = $this->unreadCounts($context);
-        $rows = $this->rows($context, $conversations, $counts);
+    public function inbox(
+        Context $context, Collection $conversations, bool $archived = false,
+        bool $notifications = false, ?int $after = null, bool $syncUnread = false,
+    ): array {
+        $summary = $this->unreadSummary($context, notificationAfter: $notifications ? $after : null);
+        $counts = $summary->pluck('count', 'conversation_id');
+        $scopeCounts = $archived
+            ? $this->unreadSummary($context, archived: true)->pluck('count', 'conversation_id')
+            : $counts;
 
-        return ['conversations' => $rows, 'unread_total' => (int) $counts->sum()];
+        return [
+            'conversations' => $this->rows($context, $conversations, $scopeCounts),
+            'unread_total' => (int) $counts->sum(),
+            ...($syncUnread ? ['unread_counts' => (object) $scopeCounts->map(fn ($count): int => (int) $count)->all()] : []),
+            ...($notifications ? [
+                'notification_cursor' => (int) $conversations->first()?->last_message_id,
+                'notifications' => $summary->filter(fn ($row): bool => ! empty($row->notification_id))
+                    ->map(fn ($row): array => [
+                        'conversation_id' => (int) $row->conversation_id,
+                        'message_id' => (int) $row->notification_id,
+                    ])->values()->all(),
+            ] : []),
+        ];
     }
 
     public function detail(Context $context, Conversation $conversation): array
     {
-        $counts = $this->unreadCounts($context, $conversation->id);
+        $counts = $this->unreadSummary($context, $conversation->id, archived: null)->pluck('count', 'conversation_id');
 
         return $this->rows($context, new Collection([$conversation]), $counts, true)[0];
     }
@@ -45,10 +63,14 @@ final class ConversationView
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->directory->profiles($context, $profileIds);
 
-        $latestQuery = $this->visibleMessages($context)->whereIn('tkit_messages.conversation_id', $conversations->modelKeys());
-        $messageId = $latestQuery->getGrammar()->wrap('tkit_messages.id');
-        $latestIds = $latestQuery->groupBy('tkit_messages.conversation_id')
-            ->selectRaw("MAX({$messageId}) as latest_id")->pluck('latest_id');
+        $latestQuery = Message::query()->select('tkit_messages.id')
+            ->whereColumn('tkit_messages.conversation_id', 'own.conversation_id')
+            ->whereColumn('tkit_messages.id', '>', 'own.visible_after')
+            ->notHiddenFor($context->actor)
+            ->orderByDesc('tkit_messages.id')->limit(1);
+        $latestIds = DB::table('tkit_memberships as own')->where('own.actor', $context->actor)
+            ->whereIn('own.conversation_id', $conversations->modelKeys())
+            ->selectSub($latestQuery, 'latest_id')->pluck('latest_id')->filter();
         $latest = Message::query()->whereKey($latestIds->all())->get()->keyBy('conversation_id');
 
         return $conversations->map(function (Conversation $chat) use ($context, $profiles, $counts, $latest, $detail): array {
@@ -56,6 +78,7 @@ final class ConversationView
             $peer = $chat->type === 'direct' ? $chat->members->first(fn (Membership $member): bool => $member->actor !== $context->actor) : null;
             $profile = $peer ? $this->profile($profiles, $peer->actor) : null;
             $message = $latest->get($chat->id);
+            $voice = $message?->is_voice && $message->deleted_at === null;
             $result = [
                 'id' => $chat->id,
                 'type' => $chat->type,
@@ -65,12 +88,15 @@ final class ConversationView
                 'role' => $own?->role,
                 'can_manage' => $chat->type === 'group' && MessageRules::enabled('groups') && ($own?->canManage() ?? false),
                 'muted' => $own?->muted ?? false,
+                'archived' => $own?->archived ?? false,
                 'unread_count' => (int) $counts->get($chat->id, 0),
                 'read_through' => $own?->read_through ?? 0,
                 'latest' => $message ? [
                     'id' => $message->id,
                     'text' => $this->preview($message),
                     'is_mine' => $message->sender === $context->actor,
+                    'is_voice' => $voice,
+                    ...($voice ? ['voice_duration_ms' => $message->voice_metadata['duration_ms'] ?? null] : []),
                     'created_at' => $message->created_at->toISOString(),
                 ] : null,
             ];
@@ -87,28 +113,23 @@ final class ConversationView
         })->all();
     }
 
-    private function unreadCounts(Context $context, ?int $conversation = null): \Illuminate\Support\Collection
+    private function unreadSummary(
+        Context $context, ?int $conversation = null, ?bool $archived = false, ?int $notificationAfter = null,
+    ): \Illuminate\Support\Collection
     {
-        return $this->visibleMessages($context)
-            ->join('tkit_conversations', 'tkit_conversations.id', '=', 'tkit_messages.conversation_id')
-            ->where('tkit_conversations.workspace', $context->workspace)
-            ->whereNull('tkit_conversations.archived_at')
-            ->whereNull('tkit_messages.deleted_at')
-            ->where('tkit_messages.sender', '!=', $context->actor)
-            ->whereColumn('tkit_messages.id', '>', 'own.read_through')
+        $summary = $this->access->unreadMessages($context, $archived)
             ->when($conversation !== null, fn (Builder $query) => $query->where('tkit_messages.conversation_id', $conversation))
             ->groupBy('tkit_messages.conversation_id')
-            ->select('tkit_messages.conversation_id')->selectRaw('COUNT(*) as count')
-            ->pluck('count', 'conversation_id');
-    }
+            ->select('tkit_messages.conversation_id')->selectRaw('COUNT(*) as count');
+        if ($notificationAfter !== null) {
+            $summary->selectRaw(
+                'MAX(CASE WHEN NOT own.muted AND tkit_messages.id > own.notification_suppressed_through AND tkit_messages.id > ?
+                    THEN tkit_messages.id END) as notification_id',
+                [$notificationAfter],
+            );
+        }
 
-    private function visibleMessages(Context $context): Builder
-    {
-        return DB::table('tkit_messages')->join('tkit_memberships as own', 'own.conversation_id', '=', 'tkit_messages.conversation_id')
-            ->where('own.actor', $context->actor)
-            ->whereColumn('tkit_messages.id', '>', 'own.visible_after')
-            ->whereNotExists(fn (Builder $hidden) => $hidden->from('tkit_hidden_messages')
-                ->whereColumn('message_id', 'tkit_messages.id')->where('actor', $context->actor));
+        return $summary->get();
     }
 
     private function profile(array $profiles, string $actor): array
@@ -124,6 +145,6 @@ final class ConversationView
             return __('inner-threads::widget.message_deleted');
         }
 
-        return mb_substr($this->cipher->read($message) ?? __('inner-threads::widget.attachment'), 0, 140);
+        return mb_substr($this->cipher->read($message) ?? $message->attachmentLabel(), 0, 140);
     }
 }

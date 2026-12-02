@@ -33,6 +33,7 @@ test('multipart is left to the browser and path validation handles private files
     const file = new File(['Hello'], 'small.txt', { type: 'text/plain', lastModified: 1 });
     const parts = { text: 'hello', mentions: ['ID-1'], mention_all: false, attachments: [file] };
     const payload = messagePayload(parts);
+    assert.deepEqual(payload.entries().next().value, ['attachment_count', '1']);
     assert.equal(payload.get('mention_all'), '0');
     assert.equal(payload.get('mentions[]'), 'ID-1');
     assert.equal(await payload.get('attachments[]').text(), 'Hello');
@@ -61,6 +62,25 @@ test('validation and expired-session failures surface with their HTTP status', a
     });
     const session = createInnerThreadsClient(BASE, { fetcher: async () => new Response('<html>Login</html>') });
     await assert.rejects(() => session.get('bootstrap'), error => error.status === 401);
+});
+
+test('voice recordings use the dedicated multipart field and participate in retry identity', () => {
+    const voice = new File(['OggS'], 'voice.ogg', { type: 'audio/ogg', lastModified: 123 });
+    const parts = {
+        voice_message: voice, attachments: [], voice_duration_ms: 100, voice_waveform: [10, 0, 75],
+        reply_to_id: 42, client_id: newMessageId(),
+    };
+    const data = messagePayload(parts);
+    assert.equal(data.get('voice_message'), voice);
+    assert.equal(data.get('reply_to_id'), '42');
+    assert.equal(data.has('attachments[]'), false);
+    assert.equal(data.has('attachment_count'), false);
+    assert.equal(data.get('client_id'), parts.client_id);
+    assert.equal(data.get('voice_duration_ms'), '100');
+    assert.deepEqual(data.getAll('voice_waveform[]'), ['10', '0', '75']);
+    assert.equal(messageFingerprint(parts), messageFingerprint({ ...parts }));
+    assert.notEqual(messageFingerprint(parts), messageFingerprint({ ...parts, voice_message: undefined }));
+    assert.notEqual(messageFingerprint(parts), messageFingerprint({ ...parts, voice_waveform: [] }));
 });
 
 test('one Echo subscription supports two widgets and leaves after the last one unmounts', () => {

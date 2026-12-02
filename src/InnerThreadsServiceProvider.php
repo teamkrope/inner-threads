@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads;
 
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use TeamKrope\InnerThreads\Console\ReencryptBodies;
 use TeamKrope\InnerThreads\Contracts\UserDirectory;
+use TeamKrope\InnerThreads\Http\AssetController;
 use TeamKrope\InnerThreads\Support\BodyCipher;
 use TeamKrope\InnerThreads\Support\Realtime;
 
@@ -32,6 +34,12 @@ final class InnerThreadsServiceProvider extends ServiceProvider
 
         if (config('inner-threads.enabled')) {
             $this->loadRoutesFrom(__DIR__.'/../routes/inner-threads.php');
+
+            if (! $this->app->routesAreCached() && config('inner-threads.widget.serve_assets')) {
+                Route::get('inner-threads/assets/{revision}/{file}', AssetController::class)
+                    ->where('revision', '[a-f0-9]{16}')
+                    ->name('inner-threads.assets');
+            }
 
             if (config('inner-threads.realtime.enabled')) {
                 Realtime::register();

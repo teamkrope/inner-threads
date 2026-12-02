@@ -31,12 +31,15 @@ final class AttachmentController
 
     private function serve(Request $request, int $attachmentId, bool $preview): StreamedResponse
     {
-        MessageRules::requireFeature('attachments');
         $context = Context::fromRequest($request);
-        $attachment = Attachment::query()->with('message:id,conversation_id')->findOrFail($attachmentId);
+        $attachment = Attachment::query()->with('message:id,conversation_id,is_voice')->findOrFail($attachmentId);
+        $voice = $attachment->message->is_voice;
+        if (! $voice) {
+            MessageRules::requireFeature('attachments');
+        }
         [, $own] = $this->access->get($context, $attachment->message->conversation_id);
         $this->access->history($own)->whereNull('deleted_at')->findOrFail($attachment->message_id);
 
-        return $this->attachments->response($attachment, $preview);
+        return $this->attachments->response($request, $attachment, $preview, $voice);
     }
 }

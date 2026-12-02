@@ -68,24 +68,27 @@ export function createInnerThreadsClient(api, {
     return {
         base: baseUrl,
         get: (path, params, signal) => request(path, { params, signal }),
-        write: (method, path, data) => request(path, { method, data }),
+        write: (method, path, data, signal) => request(path, { method, data, signal }),
     };
 }
 
 export function messageFingerprint(parts) {
+    const fileKey = file => [file.name, file.size, file.type, file.lastModified];
     return JSON.stringify([
-        parts.text, parts.reply_to_id, parts.mentions, parts.mention_all,
-        (parts.attachments ?? []).map(file => [file.name, file.size, file.type, file.lastModified]),
+        parts.text, parts.reply_to_id, parts.mentions, parts.mention_all, parts.link_preview_url,
+        (parts.attachments ?? []).map(fileKey),
+        parts.voice_message ? [fileKey(parts.voice_message), parts.voice_duration_ms, parts.voice_waveform] : null,
     ]);
 }
 
 export function messagePayload(parts) {
-    if (!parts.attachments?.length) {
+    if (!parts.attachments?.length && !parts.voice_message) {
         const { attachments, ...data } = parts;
         return data;
     }
 
     const payload = new FormData();
+    if (parts.attachments?.length) payload.append('attachment_count', parts.attachments.length);
     for (const [key, value] of Object.entries(parts)) {
         if (Array.isArray(value)) {
             for (const item of value) payload.append(key + '[]', item);

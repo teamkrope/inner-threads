@@ -14,6 +14,24 @@ use TeamKrope\InnerThreads\Tests\TestCase;
 
 final class GroupMessagingTest extends TestCase
 {
+    public function test_group_title_limit_applies_to_creation_and_rename(): void
+    {
+        $owner = $this->user('Owner');
+        $member = $this->user('Member');
+        $this->actingAs($owner)->getJson(self::API.'/bootstrap')->assertOk()->assertJsonPath('limits.group_name', 70);
+        $path = self::API.'/conversations/group';
+        $members = ['user_ids' => [(string) $member->id]];
+        $title = str_repeat('é', 70);
+        $this->postJson($path, [...$members, 'title' => $title.'é'])->assertUnprocessable()->assertJsonValidationErrors('title');
+        $chat = $this->postJson($path, [...$members, 'title' => $title])->assertCreated()
+            ->assertJsonPath('conversation.title', $title)->json('conversation.id');
+
+        $path = self::API.'/conversations/'.$chat;
+        $this->patchJson($path, ['title' => str_repeat('x', 71)])->assertUnprocessable()->assertJsonValidationErrors('title');
+        $this->getJson($path)->assertOk()->assertJsonPath('conversation.title', $title);
+        $this->patchJson($path, ['title' => str_repeat('🌙', 70)])->assertOk()->assertJsonPath('conversation.title', str_repeat('🌙', 70));
+    }
+
     public function test_roles_member_visibility_mentions_receipts_and_archive(): void
     {
         $owner = $this->user('Owner');

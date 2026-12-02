@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 final class Message extends Model
@@ -20,6 +21,8 @@ final class Message extends Model
 
     protected $casts = [
         'encrypted' => 'boolean',
+        'is_voice' => 'boolean',
+        'voice_metadata' => 'array',
         'mentions' => 'array',
         'edited_at' => 'datetime',
         'deleted_at' => 'datetime',
@@ -28,6 +31,16 @@ final class Message extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(Attachment::class);
+    }
+
+    public function linkPreview(): HasOne
+    {
+        return $this->hasOne(LinkPreview::class);
+    }
+
+    public function attachmentLabel(): string
+    {
+        return __($this->is_voice ? 'inner-threads::widget.voice_message' : 'inner-threads::widget.attachment');
     }
 
     public function reactions(): HasMany

@@ -2,23 +2,22 @@
 
 Add internal direct and group messaging to a Laravel app. The package provides a Blade widget, a JSON API and a browser JavaScript client. Each app uses its own users, database, storage and broadcasting configuration.
 
-Laravel 12 and 13 are the supported targets for new installs. The package also allows Laravel 10.48+ and 11 for legacy integration. Those framework versions are outside Laravel security support, and Composer can block new installs of affected versions.
+Laravel 12 and 13 are the supported targets for new installs. Laravel 12 requires PHP 8.2 or newer, and Laravel 13 requires PHP 8.3 or newer. The package also allows Laravel 10.48+ and 11 for legacy integration. Those framework versions are outside Laravel security support, and Composer can block new installs of affected versions.
 
 ## Install in your project
 
 Install with Composer. If Packagist is unavailable, add the public GitHub VCS repository as shown below.
 
 ```bash
-composer require teamkrope/inner-threads:^1.0
+composer require teamkrope/inner-threads:^1.1
 php artisan migrate
-php artisan vendor:publish --tag=inner-threads-assets --force
 ```
 
 To install using GitHub directly, configure the repository before requiring the package.
 
 ```bash
 composer config repositories.inner-threads vcs https://github.com/teamkrope/inner-threads
-composer require teamkrope/inner-threads:^1.0
+composer require teamkrope/inner-threads:^1.1
 ```
 
 For local development, use a Composer `path` repository pointing to your checkout.
@@ -29,7 +28,7 @@ Add the component to an authenticated Blade layout.
 <x-inner-threads::widget />
 ```
 
-The default uses the authenticated Eloquent model, its auth identifier and its `name` field. It treats all users in a single workspace as contactable. Apps with teams, restricted contact lists or multiple tenants should configure the [user directory](docs/integration.md) before adding the widget.
+The widget serves its bundled CSS and JavaScript by default. The default uses the authenticated Eloquent model, its auth identifier and its `name` field. It treats all users in a single workspace as contactable. Apps with teams, restricted contact lists or multiple tenants should configure the [user directory](docs/integration.md) before adding the widget.
 
 You can also embed the widget in a page panel and set its appearance per mount.
 
@@ -53,12 +52,17 @@ php artisan vendor:publish --tag=inner-threads-config
 | `routing` | Same-origin session auth and CSRF at `/inner-threads/api/v1`. Choose the prefix, middleware and independent read, write and send limits. |
 | `users` / `directory` | Use the signed-in user model or configure a model, display fields, active-user filter and a custom workspace-aware directory. |
 | `encryption` | Body encryption on. Choose a dedicated 32-byte key, previous keys and whether to encrypt new writes. |
-| `features` | Toggle groups, search, attachments, replies, mentions, reactions, editing, delete options, receipt visibility and opt-in browser notifications. |
+| `features` | Toggle groups, user search, opt-in message and group search, attachments, voice messages, replies, mentions, reactions, editing, delete options, receipt visibility and opt-in browser notifications. |
 | `groups` | Choose the member limit, whether new members can see prior history, and whether members can leave. Groups support owners, admins and members. |
 | `messages` / `search` | Tune text length, history and inbox page sizes, edit/delete windows, reactions and the recent-history window for message search. |
-| `attachments` | Private Laravel filesystem. Choose a disk, path, upload count, size, MIME allowlist and raster image previews. |
+| `attachments` | Private Laravel filesystem. Defaults to 50 files per message and 2 GiB per file. Configure `max_files`, `max_kilobytes`, storage and previews. An optional MIME allowlist can restrict file types. |
+| `voice.max_seconds` | Maximum recording time in the widget. Defaults to 120 seconds. |
 | `realtime` | The widget polls out of the box. Enable private events using the host app's Laravel broadcaster and Echo, or pass your own subscriber. |
-| `widget` | Floating or inline, left or right, light/dark/auto, accent, label, asset path and translations. |
+| `widget` | Layout, theme, accent, asset source and translations. Set `widget.brand` to change the title or `widget.show_watermark` to `false` to hide the logo. |
+
+### Static or CDN assets
+
+For self-hosted assets, set `widget.serve_assets` to `false` and run `php artisan vendor:publish --tag=inner-threads-assets --force`. To use a separate origin, publish the CSS and JavaScript modules together and pass their directory URL as the `assets` Blade property.
 
 ### Encryption and private files
 
@@ -68,6 +72,8 @@ INNER_THREADS_ENCRYPTION_KEY=base64:<your-32-byte-key>
 ```
 
 Generate a dedicated key with `php artisan key:generate --show` and keep a secure backup. The package uses Laravel's authenticated AES-256-CBC encryption at rest for message bodies. It falls back to `APP_KEY` when the dedicated key is unset. The server decrypts authorized messages for delivery, preview and search. Files use private storage and authorized download routes. Encryption of the underlying files and the rest of the database metadata is configured at the storage or database layer.
+
+Uploads use one multipart request per message. Configure PHP's `max_file_uploads` and `upload_max_filesize` to cover the application limits. Configure `post_max_size` and any web server or proxy body limit to cover the total size of the files and multipart overhead. A batch containing fifty 2 GiB files needs capacity for over 100 GiB of request data. Use a 64-bit PHP build and allow sufficient upload time and temporary and private storage. Existing values in a published `config/inner-threads.php` continue to override package defaults.
 
 Changing `INNER_THREADS_ENCRYPTION_ENABLED` affects new writes. Existing encrypted rows stay readable while their keys are configured. For key rotation, set the new key and put old keys in the comma-separated `INNER_THREADS_ENCRYPTION_PREVIOUS_KEYS`. Rebuild cached config before rotating.
 

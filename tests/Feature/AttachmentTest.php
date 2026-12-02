@@ -11,6 +11,53 @@ use TeamKrope\InnerThreads\Tests\TestCase;
 
 final class AttachmentTest extends TestCase
 {
+    public function test_upload_limits_default_to_fifty_attachments_and_two_gib_per_file(): void
+    {
+        Storage::fake('local');
+        $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
+        $path = self::API."/conversations/{$chat}/messages";
+        $twoGib = 2 * 1024 * 1024;
+        $this->getJson(self::API.'/bootstrap')->assertOk()
+            ->assertJsonPath('limits.files', 50)->assertJsonPath('limits.file_bytes', $twoGib * 1024);
+
+        $files = array_map(fn (int $index) => UploadedFile::fake()->create("file-{$index}.bin", 1), range(1, 50));
+        $this->post($path, [
+            'attachment_count' => 50,
+            'attachments' => $files,
+        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonCount(50, 'message.attachments');
+        $files[] = UploadedFile::fake()->create('file-51.bin', 1);
+        $this->post($path, ['attachments' => $files], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('attachments');
+
+        $this->post($path, ['attachments' => [UploadedFile::fake()->create('boundary.bin', $twoGib)]], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('message.attachments.0.bytes', $twoGib * 1024);
+        $this->post($path, ['attachments' => [UploadedFile::fake()->create('over.bin', $twoGib + 1)]], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('attachments.0');
+    }
+
+    public function test_attachment_limits_can_be_overridden_and_incomplete_batches_are_rejected(): void
+    {
+        Storage::fake('local');
+        config(['inner-threads.attachments.max_files' => 51, 'inner-threads.attachments.max_kilobytes' => 4]);
+        $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
+        $path = self::API."/conversations/{$chat}/messages";
+        $this->getJson(self::API.'/bootstrap')->assertOk()
+            ->assertJsonPath('limits.files', 51)->assertJsonPath('limits.file_bytes', 4096);
+
+        $files = array_map(fn (int $index) => UploadedFile::fake()->create("file-{$index}.bin", 4), range(1, 51));
+        $this->post($path, [
+            'text' => 'Keep the caption with its complete attachment batch.',
+            'attachment_count' => 51, 'attachments' => array_slice($files, 0, 20),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('attachments');
+        $this->assertDatabaseCount('tkit_messages', 0);
+        $this->assertDatabaseCount('tkit_attachments', 0);
+
+        $this->post($path, ['attachments' => [UploadedFile::fake()->create('over.bin', 5)]], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('attachments.0');
+        $this->post($path, ['attachment_count' => 51, 'attachments' => $files], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonCount(51, 'message.attachments');
+    }
+
     public function test_private_downloads_check_membership_and_delete_removes_the_file(): void
     {
         Storage::fake('local');
@@ -37,12 +84,35 @@ final class AttachmentTest extends TestCase
         Storage::disk('local')->assertMissing($attachment->path);
     }
 
-    public function test_mime_allowlist_and_image_preview(): void
+    public function test_default_accepts_documents_and_preserves_private_downloads(): void
     {
         Storage::fake('local');
         $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
+        $mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        $word = UploadedFile::fake()->create('Invoice Template.docx', 70, $mime);
+        $html = '<html><body>Example attachment</body></html>';
+        $this->getJson(self::API.'/bootstrap')->assertOk()->assertJsonPath('limits.mime_types', []);
+        $sent = $this->post(self::API."/conversations/{$chat}/messages", [
+            'attachments' => [$word, UploadedFile::fake()->createWithContent('notes.html', $html)],
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('message.attachments.0.name', 'Invoice Template.docx')
+            ->assertJsonPath('message.attachments.0.mime_type', $mime)
+            ->assertJsonPath('message.attachments.0.preview_url', null)
+            ->assertJsonPath('message.attachments.1.preview_url', null);
+        $this->get($sent->json('message.attachments.0.download_url'))->assertOk()->assertDownload('Invoice Template.docx');
+        $this->get($sent->json('message.attachments.1.download_url'))->assertOk()->assertDownload('notes.html')
+            ->assertHeader('Content-Type', 'application/octet-stream')->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertStreamedContent($html);
+    }
+
+    public function test_configured_mime_allowlist_and_image_preview(): void
+    {
+        Storage::fake('local');
+        config(['inner-threads.attachments.allowed_mime_types' => ['image/png']]);
+        $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
         $path = self::API."/conversations/{$chat}/messages";
-        $html = UploadedFile::fake()->createWithContent('unsafe.html', '<html><script>example</script></html>');
+        $html = UploadedFile::fake()->createWithContent('notes.html', '<html><body>Example attachment</body></html>');
         $this->post($path, ['attachments' => [$html]], ['Accept' => 'application/json'])
             ->assertUnprocessable()->assertJsonValidationErrors('attachments.0');
 
@@ -52,5 +122,20 @@ final class AttachmentTest extends TestCase
         $preview = $sent->json('message.attachments.0.preview_url');
         $this->get($preview)->assertOk()->assertHeader('Content-Type', 'image/png')
             ->assertHeader('X-Content-Type-Options', 'nosniff')->assertStreamedContent($image);
+    }
+
+    public function test_video_upload_supports_private_playback_and_download(): void
+    {
+        Storage::fake('local');
+        $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
+        $video = UploadedFile::fake()->create('marina.mp4', 2, 'video/mp4');
+        $sent = $this->post(self::API."/conversations/{$chat}/messages", ['attachments' => [$video]], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('message.attachments.0.mime_type', 'video/mp4')
+            ->assertJsonPath('message.attachments.0.preview_type', 'video');
+        $this->get($sent->json('message.attachments.0.preview_url'), ['Range' => 'bytes=0-63'])
+            ->assertStatus(206)->assertHeader('Content-Type', 'video/mp4')->assertHeader('Accept-Ranges', 'bytes');
+        $this->get($sent->json('message.attachments.0.download_url'))->assertOk()
+            ->assertDownload('marina.mp4');
     }
 }

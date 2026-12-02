@@ -40,8 +40,11 @@ final class Realtime
         );
     }
 
-    /** @param list<string> $actors */
-    public function signal(string $workspace, array $actors, int $conversation, string $kind, ?int $message = null): void
+    /**
+     * @param list<string> $actors
+     * @param list<int> $messages
+     */
+    public function signal(string $workspace, array $actors, int $conversation, string $kind, ?int $message = null, array $messages = []): void
     {
         if (! config('inner-threads.realtime.enabled') || $actors === []) {
             return;
@@ -53,7 +56,7 @@ final class Realtime
                 array_values(array_unique($actors)),
             );
             foreach (array_chunk($channels, 100) as $batch) {
-                event(new ConversationChanged($batch, $conversation, $kind, $message));
+                event(new ConversationChanged($batch, $conversation, $kind, $message, $messages));
             }
         } catch (Throwable $exception) {
             // The database write has committed; clients can recover by polling.

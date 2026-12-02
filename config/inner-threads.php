@@ -13,6 +13,7 @@ return [
         'read_throttle' => 'throttle:180,1,inner-threads-read',
         'write_throttle' => 'throttle:60,1,inner-threads-write',
         'send_throttle' => 'throttle:30,1,inner-threads-send',
+        'link_preview_throttle' => 'throttle:18,1,inner-threads-link-preview',
     ],
 
     'directory' => EloquentDirectory::class,
@@ -36,7 +37,10 @@ return [
     'features' => [
         'groups' => true,
         'search' => true,
+        'message_search' => false,
         'attachments' => true,
+        'link_previews' => true,
+        'voice_messages' => true,
         'replies' => true,
         'mentions' => true,
         'reactions' => true,
@@ -44,7 +48,7 @@ return [
         'delete_for_me' => true,
         'delete_for_all' => true,
         'receipts' => true,
-        'browser_notifications' => false,
+        'browser_notifications' => true, // The user still opts in from the widget.
     ],
 
     'groups' => [
@@ -56,7 +60,7 @@ return [
     'messages' => [
         'max_length' => 4000,
         'edit_window_minutes' => 30, // null means unlimited.
-        'delete_window_minutes' => 30,
+        'delete_window_minutes' => 3600, // 60 hours maximum. Lower values shorten the window.
         'page_size' => 40,
         'inbox_page_size' => 24,
         'reactions' => ['👍', '❤️', '😂', '😮', '😢', '🎉'],
@@ -70,10 +74,15 @@ return [
     'attachments' => [
         'disk' => 'local', // Use a disk without public access.
         'directory' => 'inner-threads',
-        'max_files' => 4,
-        'max_kilobytes' => 10240,
-        'allowed_mime_types' => ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'],
+        'max_files' => 50,
+        'max_kilobytes' => 2 * 1024 * 1024,
+        'allowed_mime_types' => [], // Empty allows all file types.
         'image_preview' => true,
+        'video_preview' => true,
+    ],
+
+    'voice' => [
+        'max_seconds' => 120,
     ],
 
     'realtime' => [
@@ -85,11 +94,20 @@ return [
     ],
 
     'widget' => [
+        'serve_assets' => true,
         'asset_path' => 'vendor/inner-threads',
         'mode' => 'floating',
+        'view' => 'compact',
         'side' => 'right',
         'theme' => 'light',
-        'accent' => '#137a66',
+        'accent' => '#29292e',
         'brand' => 'Inner Threads',
+        'show_watermark' => true,
+        'dates' => [
+            'relative' => true,
+            'weekday_days' => 6,
+            'format' => null, // Intl.DateTimeFormat options. Null uses dateStyle: medium.
+            'time_zone' => null, // IANA time zone. Null follows the viewer's device.
+        ],
     ],
 ];

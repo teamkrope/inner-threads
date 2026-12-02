@@ -6,6 +6,7 @@ namespace TeamKrope\InnerThreads\Tests\Feature;
 
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use TeamKrope\InnerThreads\Http\AssetController;
 use TeamKrope\InnerThreads\Models\Message;
 use TeamKrope\InnerThreads\Support\BodyCipher;
 use TeamKrope\InnerThreads\Tests\TestCase;
@@ -26,8 +27,9 @@ final class DirectMessagingTest extends TestCase
         $this->assertStringContainsString('data-accent="#1a2b3c"', $html);
         $this->assertStringContainsString('data-api="/inner-threads/api/v1"', $html);
         $this->assertStringContainsString('data-label="Inner Threads"', $html);
-        $this->assertStringContainsString('vendor/inner-threads/inner-threads.css', $html);
-        $this->assertStringContainsString('vendor/inner-threads/auto.js', $html);
+        $assets = AssetController::baseUrl();
+        $this->assertStringContainsString($assets.'/inner-threads.css', $html);
+        $this->assertStringContainsString($assets.'/auto.js', $html);
     }
 
     public function test_encrypted_messages_are_idempotent_scoped_searchable_and_paginated(): void
@@ -59,6 +61,11 @@ final class DirectMessagingTest extends TestCase
             ->assertJsonPath('messages.0.id', $first)->assertJsonPath('next_before', null);
         $this->getJson(self::API."/conversations/{$chat}/messages?after={$first}")->assertOk()
             ->assertJsonPath('messages.0.id', $second);
+        $this->getJson(self::API.'/bootstrap')->assertOk()->assertJsonPath('features.message_search', false);
+        $this->getJson(self::API.'/search?q=amina')->assertOk()->assertJsonPath('people.0.name', 'Amina')
+            ->assertJsonCount(0, 'groups')->assertJsonCount(0, 'messages');
+        $this->getJson(self::API.'/search?q=confidential')->assertOk()->assertJsonCount(0, 'messages');
+        config(['inner-threads.features.message_search' => true]);
         $this->getJson(self::API.'/search?q=confidential')->assertOk()->assertJsonPath('messages.0.id', $first);
         $this->putJson(self::API."/conversations/{$chat}/receipt", ['read_through' => $second])->assertOk()
             ->assertJsonPath('read_through', $second)->assertJsonPath('delivered_through', $second);
@@ -85,6 +92,28 @@ final class DirectMessagingTest extends TestCase
         $this->getJson(self::API.'/conversations?cursor=broken')->assertUnprocessable()->assertJsonValidationErrors('cursor');
     }
 
+    public function test_direct_lookup_is_read_only_and_respects_contact_access(): void
+    {
+        $amina = $this->user('Amina');
+        $bilal = $this->user('Bilal');
+        $camelia = $this->user('Camelia');
+        $inactive = $this->user('Inactive', ['active' => false]);
+        $lookup = self::API.'/conversations/direct?user_id=';
+
+        $this->actingAs($amina)->getJson($lookup.$bilal->id)->assertOk()->assertJsonPath('conversation', null);
+        $this->assertDatabaseCount('tkit_conversations', 0);
+        $chat = $this->direct($bilal, $amina);
+        $this->send($chat, 'Unread note');
+        $this->actingAs($amina)->putJson(self::API."/conversations/{$chat}/archive", ['archived' => true])->assertNoContent();
+        $this->getJson($lookup.$bilal->id)->assertOk()
+            ->assertJsonPath('conversation.id', $chat)->assertJsonPath('conversation.archived', true)
+            ->assertJsonPath('conversation.unread_count', 1)->assertJsonPath('conversation.read_through', 0);
+        $this->getJson($lookup.$inactive->id)->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->getJson($lookup.$amina->id)->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->actingAs($camelia)->getJson($lookup.$bilal->id)->assertOk()->assertJsonPath('conversation', null);
+        $this->assertDatabaseCount('tkit_conversations', 1);
+    }
+
     public function test_reactions_edits_hides_tombstones_and_reply_visibility(): void
     {
         $amina = $this->user('Amina');
@@ -105,6 +134,7 @@ final class DirectMessagingTest extends TestCase
         $this->deleteJson("{$base}/{$first}", ['scope' => 'everyone'])->assertNoContent();
         $this->getJson("{$base}/{$first}")->assertOk()->assertJsonPath('message.text', null);
         $this->assertDatabaseHas('tkit_messages', ['id' => $first, 'body' => null, 'encrypted' => false]);
+        config(['inner-threads.features.message_search' => true]);
         $this->getJson(self::API.'/search?q=Edited')->assertOk()->assertJsonCount(0, 'messages');
     }
 
@@ -139,7 +169,11 @@ final class DirectMessagingTest extends TestCase
     {
         $chat = $this->direct($this->user('Amina'), $this->user('Bilal'));
         $message = $this->send($chat, 'Original');
-        config(['inner-threads.features.reactions' => false, 'inner-threads.features.search' => false]);
+        config([
+            'inner-threads.features.reactions' => false,
+            'inner-threads.features.search' => false,
+            'inner-threads.messages.delete_window_minutes' => 30,
+        ]);
         $this->getJson(self::API.'/search?q=original')->assertNotFound();
         $this->putJson(self::API."/conversations/{$chat}/messages/{$message}/reaction", ['emoji' => '👍'])->assertNotFound();
         $this->travel(31)->minutes();

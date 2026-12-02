@@ -7,6 +7,7 @@ namespace TeamKrope\InnerThreads\Support;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Encryption\Encrypter;
 use RuntimeException;
+use TeamKrope\InnerThreads\Models\LinkPreview;
 use TeamKrope\InnerThreads\Models\Message;
 
 final class BodyCipher
@@ -26,7 +27,7 @@ final class BodyCipher
         return ['body' => $this->encrypt($plain), 'encrypted' => true];
     }
 
-    public function read(Message $message): ?string
+    public function read(Message|LinkPreview $message): ?string
     {
         if ($message->body === null || ! $message->encrypted) {
             return $message->body;
@@ -40,7 +41,7 @@ final class BodyCipher
         return $this->encrypters()[0]->encryptString($plain);
     }
 
-    public function needsRotation(Message $message): bool
+    public function needsRotation(Message|LinkPreview $message): bool
     {
         if (! $message->encrypted) {
             return true;

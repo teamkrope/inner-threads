@@ -10,10 +10,13 @@ use Illuminate\Http\Request;
 use TeamKrope\InnerThreads\Contracts\UserDirectory;
 use TeamKrope\InnerThreads\Events\ConversationChanged;
 use TeamKrope\InnerThreads\Models\Message;
+use TeamKrope\InnerThreads\Support\Attachments;
 use TeamKrope\InnerThreads\Support\BodyCipher;
 use TeamKrope\InnerThreads\Support\Context;
 use TeamKrope\InnerThreads\Support\ConversationAccess;
+use TeamKrope\InnerThreads\Support\ConversationCommands;
 use TeamKrope\InnerThreads\Support\MessageRules;
+use TeamKrope\InnerThreads\Support\PublicWeb;
 use TeamKrope\InnerThreads\Support\Realtime;
 
 final class DirectoryController
@@ -38,11 +41,15 @@ final class DirectoryController
             'user' => $profile,
             'features' => config('inner-threads.features'),
             'limits' => [
+                'delete_selection' => MessageRules::MAX_DELETE_BATCH,
                 'text' => max(1, min(100000, (int) config('inner-threads.messages.max_length'))),
-                'files' => max(1, min(10, (int) config('inner-threads.attachments.max_files'))),
-                'file_bytes' => max(1, (int) config('inner-threads.attachments.max_kilobytes')) * 1024,
+                'files' => Attachments::maxFiles(),
+                'file_bytes' => Attachments::maxKilobytes() * 1024,
                 'groups' => max(2, min(200, (int) config('inner-threads.groups.max_members'))),
-                'mime_types' => config('inner-threads.attachments.allowed_mime_types'),
+                'group_name' => ConversationCommands::MAX_GROUP_TITLE_LENGTH,
+                'link_url' => PublicWeb::URL_LIMIT,
+                'mime_types' => config('inner-threads.attachments.allowed_mime_types') ?? [],
+                'voice_seconds' => max(1, min(600, (int) config('inner-threads.voice.max_seconds'))),
             ],
             'groups' => ['allow_member_leave' => (bool) config('inner-threads.groups.allow_member_leave')],
             'reactions' => config('inner-threads.messages.reactions'),
@@ -71,8 +78,13 @@ final class DirectoryController
         $context = Context::fromRequest($request);
         $limit = max(1, min(50, (int) config('inner-threads.search.results_limit')));
         $scan = max(1, min(2000, (int) config('inner-threads.search.message_scan_limit')));
+        $people = $this->directory->search($context, $data['q'], $limit);
+        if (! MessageRules::enabled('message_search')) {
+            return response()->json(['people' => $people, 'groups' => [], 'messages' => [], 'message_scan_truncated' => false]);
+        }
+
         $needle = mb_strtolower($data['q']);
-        $chats = $this->access->inbox($context);
+        $chats = $this->access->inbox($context, null);
         $messages = Message::query()->whereIn('conversation_id', (clone $chats)->select('id'))
             ->whereNull('deleted_at')->whereNotNull('body')->notHiddenFor($context->actor)
             ->whereExists(fn (Builder $query) => $query->from('tkit_memberships')
@@ -101,7 +113,7 @@ final class DirectoryController
         }
 
         return response()->json([
-            'people' => $this->directory->search($context, $data['q'], $limit),
+            'people' => $people,
             'groups' => $chats->where('type', 'group')->orderByDesc('last_message_id')
                 ->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", ['%'.strtr($needle, ['!' => '!!', '%' => '!%', '_' => '!_']).'%'])
                 ->limit($limit)->get(['id', 'title']),

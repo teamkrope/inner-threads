@@ -7,9 +7,13 @@ namespace TeamKrope\InnerThreads\Support;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
+use TeamKrope\InnerThreads\Models\Attachment;
 use TeamKrope\InnerThreads\Models\Conversation;
+use TeamKrope\InnerThreads\Models\LinkPreview;
 use TeamKrope\InnerThreads\Models\Membership;
 use TeamKrope\InnerThreads\Models\Message;
+use TeamKrope\InnerThreads\Models\Reaction;
+use TeamKrope\InnerThreads\Models\ReceiptEvent;
 
 final class MessageCommands
 {
@@ -18,6 +22,7 @@ final class MessageCommands
         private readonly BodyCipher $cipher,
         private readonly Attachments $attachments,
         private readonly Realtime $realtime,
+        private readonly LinkPreviews $linkPreviews,
     ) {}
 
     /** @return array{Conversation, Membership, Message, bool} */
@@ -38,7 +43,8 @@ final class MessageCommands
                 }
 
                 $text = $data['text'] ?? null;
-                $uploads = $data['attachments'] ?? [];
+                $voice = isset($data['voice_message']);
+                $uploads = $voice ? [$data['voice_message']] : ($data['attachments'] ?? []);
                 if ($text === null && $uploads === []) {
                     throw ValidationException::withMessages(['text' => 'Enter a message or attach a file.']);
                 }
@@ -57,15 +63,21 @@ final class MessageCommands
                     ...$this->cipher->store($text),
                     'client_id' => $clientId,
                     'sender' => $context->actor,
+                    'is_voice' => $voice,
+                    'voice_metadata' => $voice && isset($data['voice_duration_ms']) ? [
+                        'duration_ms' => (int) $data['voice_duration_ms'],
+                        'waveform' => array_values(array_map('intval', $data['voice_waveform'] ?? [])),
+                    ] : null,
                     'reply_to_id' => $reply,
                     'mentions' => $mentions,
                 ]);
 
                 foreach ($uploads as $upload) {
-                    $file = $this->attachments->store($context, $id, $upload);
+                    $file = $this->attachments->store($context, $id, $upload, $voice);
                     $files[] = $file;
                     $message->attachments()->create($file);
                 }
+                $this->linkPreviews->save($context, $message, $data);
 
                 $conversation->update(['last_message_id' => $message->id]);
 
@@ -99,6 +111,7 @@ final class MessageCommands
                 'mentions' => $mentions,
                 'edited_at' => now(),
             ]);
+            $this->linkPreviews->save($context, $message, $data, editing: true);
 
             return [$conversation, $own, $message, $conversation->members()->pluck('actor')->all()];
         }, 3);
@@ -109,32 +122,85 @@ final class MessageCommands
 
     public function delete(Context $context, int $id, int $messageId, string $type): void
     {
-        $actors = DB::transaction(function () use ($context, $id, $messageId, $type): array {
-            [$conversation, $own] = $this->access->get($context, $id, true);
-            $message = $this->access->message($own, $messageId);
-            if ($type === 'me') {
-                MessageRules::requireFeature('delete_for_me');
-                DB::table('tkit_hidden_messages')->insertOrIgnore(['message_id' => $messageId, 'actor' => $context->actor]);
+        $this->deleteMany($context, $id, [$messageId], $type);
+    }
 
-                return [$context->actor];
+    /** @param list<int> $messageIds */
+    public function deleteMany(Context $context, int $id, array $messageIds, string $type): void
+    {
+        $forMe = $type === 'me';
+
+        [$actors, $changed] = DB::transaction(function () use ($context, $id, $messageIds, $forMe): array {
+            [$conversation, $own] = $this->access->get($context, $id, true);
+            $messages = $this->access->history($own, includeHidden: $forMe)->whereKey($messageIds)->get();
+            abort_unless($messages->count() === count($messageIds), 404);
+
+            if ($forMe) {
+                MessageRules::requireFeature('delete_for_me');
+                $inserted = DB::table('tkit_hidden_messages')->insertOrIgnore(array_map(fn (int $messageId): array => [
+                    'message_id' => $messageId,
+                    'actor' => $context->actor,
+                ], $messageIds));
+                DB::table('tkit_starred_messages')->where('membership_id', $own->id)->whereIn('message_id', $messageIds)->delete();
+
+                return [[$context->actor], $inserted > 0 ? $messageIds : []];
             }
 
-            abort_unless(MessageRules::canDelete($message, $context->actor), 403);
-            $files = $message->attachments()->get(['disk', 'path'])->map(fn ($file): array => $file->getAttributes())->all();
-            $message->attachments()->delete();
-            $message->reactions()->delete();
-            $message->update([
+            abort_unless(MessageRules::enabled('delete_for_all'), 403);
+            $now = now();
+            foreach ($messages as $message) {
+                abort_unless($message->sender === $context->actor, 403);
+                if ($message->deleted_at !== null) {
+                    continue;
+                }
+                $expires = MessageRules::deleteExpiresAt($message, $context->actor);
+                abort_unless($expires !== null && $now->lte($expires), 403);
+            }
+
+            $changed = $messages->whereNull('deleted_at')->modelKeys();
+            if ($changed === []) {
+                return [[], []];
+            }
+
+            $files = Attachment::query()->whereIn('message_id', $changed)->get(['disk', 'path'])
+                ->map(fn (Attachment $file): array => $file->getAttributes())->all();
+            Attachment::query()->whereIn('message_id', $changed)->delete();
+            Reaction::query()->whereIn('message_id', $changed)->delete();
+            LinkPreview::query()->whereKey($changed)->delete();
+            DB::table('tkit_starred_messages')->whereIn('message_id', $changed)->delete();
+            Message::query()->whereKey($changed)->update([
                 'body' => null,
                 'encrypted' => false,
                 'mentions' => null,
                 'reply_to_id' => null,
-                'deleted_at' => now(),
+                'voice_metadata' => null,
+                'deleted_at' => $now,
             ]);
             DB::afterCommit(fn () => $this->attachments->remove($files));
 
-            return $conversation->members()->pluck('actor')->all();
+            return [$conversation->members()->pluck('actor')->all(), $changed];
         }, 3);
-        $this->realtime->signal($context->workspace, $actors, $id, $type === 'me' ? 'hide' : 'delete', $messageId);
+
+        if ($changed !== []) {
+            $this->realtime->signal($context->workspace, $actors, $id, $forMe ? 'hide' : 'delete',
+                count($changed) === 1 ? $changed[0] : null, count($changed) > 1 ? $changed : []);
+        }
+    }
+
+    public function star(Context $context, int $id, int $messageId, bool $starred): void
+    {
+        DB::transaction(function () use ($context, $id, $messageId, $starred): void {
+            [, $own] = $this->access->get($context, $id, true);
+            $this->access->history($own)->whereNull('deleted_at')->findOrFail($messageId);
+            $key = ['membership_id' => $own->id, 'message_id' => $messageId];
+            $stars = DB::table('tkit_starred_messages');
+
+            if ($starred) {
+                $stars->insertOrIgnore($key);
+            } else {
+                $stars->where($key)->delete();
+            }
+        }, 3);
     }
 
     /** @return array{Conversation, Membership, Message} */
@@ -170,10 +236,30 @@ final class MessageCommands
 
             $own->read_through = max($own->read_through, (int) ($data['read_through'] ?? 0));
             $own->delivered_through = max($own->delivered_through, $own->read_through, (int) ($data['delivered_through'] ?? 0));
-            $changed = $own->isDirty(['read_through', 'delivered_through']);
+            $recorded = MessageRules::enabled('receipts');
+            $events = [];
+            if ($recorded) {
+                $now = now();
+                foreach (['read', 'delivered'] as $kind) {
+                    $field = $kind.'_through';
+                    if ($own->isDirty($field)) {
+                        $events[] = [
+                            'membership_id' => $own->id,
+                            'kind' => $kind,
+                            'after_id' => (int) $own->getOriginal($field),
+                            'through_id' => $own->{$field},
+                            'recorded_at' => $now,
+                        ];
+                    }
+                }
+            }
             $own->save();
 
-            return [$own, $changed && MessageRules::enabled('receipts') ? $conversation->members()->pluck('actor')->all() : []];
+            if ($events !== []) {
+                ReceiptEvent::query()->insert($events);
+            }
+
+            return [$own, $events !== [] ? $conversation->members()->pluck('actor')->all() : []];
         }, 3);
         $this->realtime->signal($context->workspace, $actors, $id, 'receipt');
 

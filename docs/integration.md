@@ -38,6 +38,8 @@ Polling runs by default, including when Echo is absent. Set `INNER_THREADS_REALT
 
 Expose your initialized Echo instance as `window.Echo` before auto-mounting. Alternatively, pass a `subscribe` function into the exported browser mount. It receives `{ channel, event, onSignal, onStatus }` and returns an unsubscribe function. A subscription that reports healthy uses the longer heartbeat interval. Every interval is configurable. For a push notification when the page is closed, add your own host-managed push integration.
 
+The header bell lets users opt into browser notifications. It turns green when the browser has granted permission and the user has enabled notifications in the widget. Set `features.browser_notifications` to `false` to hide the bell. Toasts are for new unread messages on a background tab where the widget is running and the browser supports page notifications. Muted and archived chats stay silent. Their unread badges still update, and restoring or unmuting a chat does not replay messages received while it was quiet. The launcher and Unread filter count active chats.
+
 ## Browser mount and theme
 
 The widget CSS and JavaScript are framework-independent ESM assets published from Composer. To mount manually, load the stylesheet, import the module from the published directory, and provide an API URL.
@@ -66,14 +68,38 @@ const messages = mountInnerThreads(document.querySelector('#team-chat'), {
 await messages.open();
 ```
 
-The handle also has `close()`, `refresh()` and `destroy()`. Call `destroy()` when a single-page router removes a manually mounted widget. A host element can dispatch `inner-threads:open` on the widget root with `detail.conversationId`. Manual mounts accept `locale`, `strings`, a custom `client` or transport settings via `transport`. The Blade component accepts `assets` and `api` overrides. Serve JS with a module-compatible content type and include the origins in your site's CSP.
+For a manual mount with a static import, publish the assets with `php artisan vendor:publish --tag=inner-threads-assets`. Blade mounts load the bundled assets automatically.
+
+The default title is **Inner Threads**. Set `widget.brand` in `config/inner-threads.php` to change the inbox title and launcher text. The logo in the inbox header links to the Inner Threads website in a new tab. Set `widget.show_watermark` to `false` to hide the logo. Per-widget overrides use `label` and `:show-watermark="false"` in Blade or `label` and `showWatermark: false` in JavaScript.
+
+Pass `{ focus: false }` as the second argument to `open()` if your app opens a thread during page load. The handle also has `close()`, `refresh()` and `destroy()`. Call `destroy()` when a single-page router removes a manually mounted widget. A host element can dispatch `inner-threads:open` on the widget root with `detail.conversationId`. Manual mounts accept `locale`, `strings`, a custom `client` or transport settings via `transport`. The Blade component accepts `assets` and `api` overrides. Serve JS with a module-compatible content type and include the origins in your site's CSP.
 
 To override labels and server previews, publish the translation files with `php artisan vendor:publish --tag=inner-threads-lang` and add a locale. To style the widget from the host, set CSS variables on its root such as `--inner-threads-width`, `--inner-threads-height`, `--inner-threads-offset`, `--inner-threads-z` and `--inner-threads-accent`. Keep the accent readable with white text on action buttons.
 
+## Conversation details
+
+Open a contact or group header to see shared links and files, and current group members. The links and documents views read the same authorized history as the timeline. Each entry shows the full message with its text and attachments, with an action to open it in the conversation. Sender-only message info displays the people who received or read the message and the time the app recorded each receipt. Receipt timestamps are available for activity recorded after the receipt events migration.
+
+Select a group member's name or an individual mention to see their contact info. The message icon opens a direct chat with that person. Existing direct chats show their settings and shared items in the profile.
+
+The composer previews the first eligible public HTTP or HTTPS link. Closing the preview keeps the link in the message and omits the card. A card can accompany photos, videos, or documents. MP4 and WebM videos can play inside the widget when `attachments.video_preview` is enabled.
+
+Link previews default to on and use PHP cURL, DOM, and the host application's cache. The server fetches public website metadata and serves thumbnails through the same conversation access checks as messages. Set `features.link_previews` to `false` to disable these requests and cards. Run `php artisan migrate` when upgrading to add the link previews table.
+
+Unread conversations show a badge beside their timestamp. In the Archived filter, archived chats still show their unread counts. The Unread filter, launcher count, and browser alerts cover active chats. Open an archived conversation and choose Restore to return it to the active inbox.
+
+## Voice messages
+
+The microphone appears in an empty composer. The waveform follows the microphone level while recording. Users can pause and resume the same note, send it directly, or finish recording to listen before sending. Sent voice messages play and seek inside the chat. Set `features.voice_messages` to `false` to disable new recordings. Existing voice messages stay playable.
+
+Recording requires microphone permission in a secure browser context, typically HTTPS or localhost. An embedded widget also needs microphone permission delegated by its enclosing iframe. If your site has a Content Security Policy, allow your API origin for voice playback and `blob:` in `media-src` for local previews.
+
+Recordings use the same private disk and per-file size limit as attachments. The voice message feature accepts WebM, MP4 and Ogg recordings independently of the regular attachment MIME allowlist. The widget stops recording at `voice.max_seconds` (120 by default).
+
 ## Data and retention
 
-The migrations leave six `tkit_*` tables in the host's default database. Existing `inner_threads_*` tables are renamed in place. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
+The migrations leave eight `tkit_*` tables in the host's default database. Existing `inner_threads_*` tables are renamed in place. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
 
-When a group is archived, its records and files are retained and its API access is closed. Deleting a message for everyone clears its body, attachment records, mentions and reactions while keeping a tombstone for continuity. The attachment file is removed after the transaction commits. Host monitoring should track storage deletion errors, and hosts using external backups or object versioning should apply their own retention rules there.
+When a group owner closes a group through the conversation DELETE endpoint, its records and files are retained and its API access is closed. Deleting a message for everyone clears its body, attachment records, mentions and reactions while keeping a tombstone for continuity. The attachment file is removed after the transaction commits. Host monitoring should track storage deletion errors, and hosts using external backups or object versioning should apply their own retention rules there.
 
-Message text is stored encrypted by default and travels through the app's HTTP API. Use HTTPS in production. Search decrypts a bounded recent set of messages the requesting user can already open. For a larger history, choose an appropriate bound or provide a separate authorized search integration.
+Message text is stored encrypted by default and travels through the app's HTTP API. Use HTTPS in production. With `features.message_search` enabled, search decrypts a bounded recent set of messages the requesting user can already open. For a larger history, choose an appropriate bound or provide a separate authorized search integration.

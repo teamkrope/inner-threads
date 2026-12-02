@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Support;
 
+use Carbon\CarbonInterface;
 use TeamKrope\InnerThreads\Models\Message;
 
 final class MessageRules
 {
+    public const MAX_DELETE_BATCH = 100;
+
+    private const MAX_DELETE_MINUTES = 3600;
+
     public static function enabled(string $feature): bool
     {
         return (bool) config("inner-threads.features.{$feature}");
@@ -25,10 +30,17 @@ final class MessageRules
             && self::canChange($message, $actor, 'edit_window_minutes');
     }
 
-    public static function canDelete(Message $message, string $actor): bool
+    public static function deleteExpiresAt(Message $message, string $actor): ?CarbonInterface
     {
-        return self::enabled('delete_for_all')
-            && self::canChange($message, $actor, 'delete_window_minutes');
+        if (! self::enabled('delete_for_all') || $message->deleted_at !== null || $message->sender !== $actor) {
+            return null;
+        }
+
+        $minutes = (int) (config('inner-threads.messages.delete_window_minutes') ?? self::MAX_DELETE_MINUTES);
+        $minutes = max(0, min($minutes, self::MAX_DELETE_MINUTES));
+        $created = $message->created_at;
+
+        return $created->copy()->setTimestamp($created->getTimestamp() + $minutes * 60);
     }
 
     private static function canChange(Message $message, string $actor, string $key): bool
