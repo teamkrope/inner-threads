@@ -33,6 +33,11 @@ final class Message extends Model
         return $this->hasMany(Attachment::class);
     }
 
+    public function conversation(): BelongsTo
+    {
+        return $this->belongsTo(Conversation::class);
+    }
+
     public function linkPreview(): HasOne
     {
         return $this->hasOne(LinkPreview::class);

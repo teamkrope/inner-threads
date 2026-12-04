@@ -12,6 +12,7 @@ final class AssetController
         'auto.js' => 'text/javascript; charset=utf-8',
         'client.js' => 'text/javascript; charset=utf-8',
         'details.js' => 'text/javascript; charset=utf-8',
+        'profile.js' => 'text/javascript; charset=utf-8',
         'dialogs.js' => 'text/javascript; charset=utf-8',
         'dom.js' => 'text/javascript; charset=utf-8',
         'widget.js' => 'text/javascript; charset=utf-8',

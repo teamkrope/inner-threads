@@ -74,13 +74,18 @@ final class Attachments
         if (! MessageRules::enabled('attachments')) {
             return null;
         }
-        if (config('inner-threads.attachments.image_preview')
-            && in_array($attachment->mime_type, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
-            return 'image';
-        }
+        $type = self::mediaType($attachment->mime_type);
 
-        return config('inner-threads.attachments.video_preview')
-            && in_array($attachment->mime_type, ['video/mp4', 'video/webm'], true) ? 'video' : null;
+        return $type !== null && config("inner-threads.attachments.{$type}_preview") ? $type : null;
+    }
+
+    public static function mediaType(string $mime): ?string
+    {
+        return match ($mime) {
+            'image/jpeg', 'image/png', 'image/gif', 'image/webp' => 'image',
+            'video/mp4', 'video/webm' => 'video',
+            default => null,
+        };
     }
 
     public static function canPlay(Attachment $attachment): bool

@@ -54,15 +54,12 @@ final class ConversationAccess
             ->join('tkit_starred_messages as stars', 'stars.message_id', '=', 'tkit_messages.id')
             ->join('tkit_memberships as membership', 'membership.id', '=', 'stars.membership_id')
             ->join('tkit_conversations as chat', 'chat.id', '=', 'tkit_messages.conversation_id')
-            ->leftJoin('tkit_memberships as peer', fn ($join) => $join
-                ->on('peer.conversation_id', '=', 'chat.id')->where('chat.type', 'direct')
-                ->where('peer.actor', '!=', $context->actor))
             ->where('membership.actor', $context->actor)
             ->whereColumn('membership.conversation_id', 'chat.id')
             ->where('chat.workspace', $context->workspace)->whereNull('chat.archived_at')
             ->whereColumn('tkit_messages.id', '>', 'membership.visible_after')
             ->whereNull('tkit_messages.deleted_at')->notHiddenFor($context->actor)
-            ->select('tkit_messages.*', 'chat.title as conversation_title', 'peer.actor as conversation_peer');
+            ->select('tkit_messages.*');
     }
 
     public function history(Membership $membership, bool $includeHidden = false): Builder

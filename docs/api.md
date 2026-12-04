@@ -4,8 +4,12 @@ Base path `/inner-threads/api/v1` by default. Requests use the host app's middle
 
 | Method and path | Request and response |
 | --- | --- |
-| `GET /bootstrap` | Returns current user, feature flags, limits, reactions and realtime settings. |
-| `GET /people?q=` | Searches the host's contactable directory by name. An empty query returns an initial list. |
+| `GET /bootstrap` | Returns current user, profile settings, feature flags, limits, reactions and realtime settings. |
+| `PATCH /profile` | Update the current account's `theme` (`light` or `dark`) and/or `notifications_muted` (boolean) in this workspace. The response includes `user` and `profile`. Muting browser alerts preserves unread counts. |
+| `POST /profile/photo` | Upload a JPEG, PNG or WebP as multipart `photo`, up to 40 KiB and 512 × 512 pixels. The widget crops and downsizes photos before uploading. Returns the current `user` and `profile`. |
+| `DELETE /profile/photo` | Remove the uploaded photo and restore the host directory avatar. |
+| `GET /profile/photo/{key}` | Returns the current photo for an account visible in the caller's workspace. |
+| `GET /people?q=` | Searches the host's contactable directory by name. An empty query returns an initial list. With `include_groups=1`, the response also includes accessible groups by title. An empty query lists active groups. |
 | `GET /search?q=` | Returns matching people, groups and recent accessible messages. `q` needs two characters. `message_scan_truncated` indicates that older history was outside the configured scan window. |
 | `GET /conversations?cursor=` | Paginated inbox, active-inbox unread total and opaque `next_cursor`. Use `unread=1` for unread active chats or `archived=1` for archived chats. Keep the filter on subsequent pages. |
 | `POST /conversations/direct` | `{ "user_id": "42" }`. Creates or reopens a direct conversation. |
@@ -22,13 +26,16 @@ Base path `/inner-threads/api/v1` by default. Requests use the host app's middle
 | `GET /conversations/{id}/messages` | Latest messages in chronological order. Use exclusive `before` or `after` IDs and optional `limit`. Returns `next_before` and `next_after` when there is another page in that direction. |
 | `GET /conversations/{id}/messages/{messageId}` | A single visible message and its current reactions and receipts. |
 | `POST /conversations/{id}/link-preview` | Look up a draft preview for an eligible public HTTP or HTTPS `url`. Returns `preview` with title, description, and an optional authorized thumbnail URL, or `null` if unavailable. |
-| `POST /conversations/{id}/messages` | Send `text`, optional UUID `client_id`, optional `reply_to_id` and group `mentions` or `mention_all`. Include a matching URL in `link_preview_url` to send a draft preview with the message. Send files as `attachments[]`, or a standalone recording as `voice_message`, with multipart form data. Supply `attachment_count` before file parts to reject incomplete uploads. Returns `201`, or `200` with the original message when retrying its client ID. |
+| `POST /conversations/{id}/messages` | Send `text`, optional UUID `client_id`, optional `reply_to_id` and group `mentions` or `mention_all`. Include a matching URL in `link_preview_url` to send a draft preview with the message. Send files as `attachments[]`, or a standalone recording as `voice_message`, with multipart form data. Supply `attachment_count` before file parts to reject incomplete uploads. Set `split_attachments=1` to send a media gallery and any documents as separate messages in one request. The response includes the primary `message` and, when splitting is requested, all resulting `messages` in order. Returns `201`, or `200` when retrying with the same client ID. |
 | `PATCH /conversations/{id}/messages/{messageId}` | Edit owned text within the edit window. Pass `mentions` to replace group mentions. |
 | `DELETE /conversations/{id}/messages/{messageId}` | Pass `scope` as `me` or `everyone`. The latter requires ownership and the configured time window. |
+| `GET /conversations/{id}/messages/{messageId}/reactions` | List actors on a visible message with `id`, `name`, `avatar_url`, `emoji`, and `is_me`. |
 | `PUT /conversations/{id}/messages/{messageId}/reaction` | Set `emoji` to a configured value, or `null` to remove the caller's reaction. |
 | `PUT /conversations/{id}/receipt` | Advance `read_through`, `delivered_through` or both to a visible message ID. The cursor is monotonic and read implies delivered. Read updates also return the chat's remaining `unread_count`. |
 | `GET /attachments/{attachmentId}` | Authorized download as an attachment. |
 | `GET /attachments/{attachmentId}/preview` | Authorized inline image preview, video playback, or voice playback. Video and voice playback support byte ranges. |
+
+On the first active, unfiltered inbox page, send `include_self=1` to get a separate `self_conversation` object, including when the private self-chat is empty. Use your own actor ID to open that conversation through the direct endpoint.
 
 On an inbox's first page, `sync_unread=1` returns a sparse `unread_counts` map for its scope. Use it to refresh badges on already loaded pages. On the first active page, `notifications=1` establishes a `notification_cursor`. Send that starting cursor as `notifications_after` on later requests to get eligible unread message IDs per conversation. Use the IDs to avoid replaying browser alerts.
 

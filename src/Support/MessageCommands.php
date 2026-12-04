@@ -6,6 +6,7 @@ namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Ramsey\Uuid\Uuid;
 use Throwable;
 use TeamKrope\InnerThreads\Models\Attachment;
 use TeamKrope\InnerThreads\Models\Conversation;
@@ -25,20 +26,33 @@ final class MessageCommands
         private readonly LinkPreviews $linkPreviews,
     ) {}
 
-    /** @return array{Conversation, Membership, Message, bool} */
+    /** @return array{Conversation, Membership, Message, bool, list<Message>} */
     public function send(Context $context, int $id, array $data): array
     {
         $files = [];
         try {
-            [$conversation, $own, $message, $created, $actors] = DB::transaction(function () use ($context, $id, $data, &$files): array {
+            [$conversation, $own, $message, $created, $actors, $messages] = DB::transaction(function () use ($context, $id, $data, &$files): array {
                 [$conversation, $own] = $this->access->get($context, $id, true);
                 $clientId = isset($data['client_id']) ? strtolower($data['client_id']) : null;
+                $split = ! empty($data['split_attachments']);
+                $documentsId = $clientId !== null && $split
+                    ? Uuid::uuid5(Uuid::NAMESPACE_URL, 'inner-threads:documents:'.$clientId)->toString()
+                    : null;
                 if ($clientId !== null) {
                     $existing = $conversation->messages()->where('sender', $context->actor)->where('client_id', $clientId)->first();
                     if ($existing !== null) {
                         $this->access->message($own, $existing->id);
 
-                        return [$conversation, $own, $existing, false, []];
+                        $messages = [$existing];
+                        if ($documentsId !== null) {
+                            $documents = $this->access->history($own)->where('sender', $context->actor)
+                                ->where('client_id', $documentsId)->first();
+                            if ($documents !== null) {
+                                $messages[] = $documents;
+                            }
+                        }
+
+                        return [$conversation, $own, $existing, false, [], $messages];
                     }
                 }
 
@@ -72,25 +86,47 @@ final class MessageCommands
                     'mentions' => $mentions,
                 ]);
 
+                $documents = [];
+                $hasMedia = false;
                 foreach ($uploads as $upload) {
                     $file = $this->attachments->store($context, $id, $upload, $voice);
                     $files[] = $file;
-                    $message->attachments()->create($file);
+                    if ($split && ! $voice && Attachments::mediaType($file['mime_type']) === null) {
+                        $documents[] = $file;
+                    } else {
+                        $message->attachments()->create($file);
+                        $hasMedia = true;
+                    }
                 }
+
+                $messages = [$message];
+                $last = $message;
+                if ($hasMedia && $documents !== []) {
+                    $last = $conversation->messages()->create([
+                        ...$this->cipher->store(null),
+                        'client_id' => $documentsId,
+                        'sender' => $context->actor,
+                        'is_voice' => false,
+                    ]);
+                    $messages[] = $last;
+                }
+                foreach ($documents as $document) {
+                    $last->attachments()->create($document);
+                }
+
                 $this->linkPreviews->save($context, $message, $data);
+                $conversation->update(['last_message_id' => $last->id]);
 
-                $conversation->update(['last_message_id' => $message->id]);
-
-                return [$conversation, $own, $message, true, $conversation->members()->pluck('actor')->all()];
+                return [$conversation, $own, $message, true, $conversation->members()->pluck('actor')->all(), $messages];
             });
         } catch (Throwable $exception) {
             $this->attachments->remove($files);
             throw $exception;
         }
 
-        $this->realtime->signal($context->workspace, $actors, $id, 'message', $message->id);
+        $this->realtime->signal($context->workspace, $actors, $id, 'message', $messages[array_key_last($messages)]->id);
 
-        return [$conversation, $own, $message, $created];
+        return [$conversation, $own, $message, $created, $messages];
     }
 
     /** @return array{Conversation, Membership, Message} */

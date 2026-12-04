@@ -9,6 +9,7 @@ use TeamKrope\InnerThreads\Http\DirectoryController;
 use TeamKrope\InnerThreads\Http\LinkPreviewController;
 use TeamKrope\InnerThreads\Http\MessageController;
 use TeamKrope\InnerThreads\Http\PrivateResponse;
+use TeamKrope\InnerThreads\Http\ProfileController;
 
 Route::prefix(config('inner-threads.routing.prefix'))
     ->name('inner-threads.')
@@ -16,6 +17,8 @@ Route::prefix(config('inner-threads.routing.prefix'))
     ->group(function (): void {
         Route::middleware(array_filter([config('inner-threads.routing.read_throttle')]))->group(function (): void {
             Route::get('bootstrap', [DirectoryController::class, 'bootstrap'])->name('bootstrap');
+            Route::get('profile/photo/{key}', [ProfileController::class, 'showPhoto'])
+                ->whereUuid('key')->name('profile.photo.show');
             Route::get('people', [DirectoryController::class, 'people'])->name('people');
             Route::get('search', [DirectoryController::class, 'search'])->name('search');
             Route::get('starred-messages', [MessageController::class, 'starred'])->name('messages.starred');
@@ -27,6 +30,8 @@ Route::prefix(config('inner-threads.routing.prefix'))
                 ->whereNumber(['conversationId', 'messageId'])->name('messages.show');
             Route::get('conversations/{conversationId}/messages/{messageId}/receipts', [MessageController::class, 'receiptDetails'])
                 ->whereNumber(['conversationId', 'messageId'])->name('messages.receipts');
+            Route::get('conversations/{conversationId}/messages/{messageId}/reactions', [MessageController::class, 'reactionDetails'])
+                ->whereNumber(['conversationId', 'messageId'])->name('messages.reactions');
             Route::get('attachments/{attachmentId}', [AttachmentController::class, 'download'])->whereNumber('attachmentId')->name('attachments.download');
             Route::get('attachments/{attachmentId}/preview', [AttachmentController::class, 'preview'])->whereNumber('attachmentId')->name('attachments.preview');
             Route::get('conversations/{conversationId}/link-preview/{key}/image', [LinkPreviewController::class, 'draftImage'])
@@ -44,6 +49,9 @@ Route::prefix(config('inner-threads.routing.prefix'))
             ->whereNumber('conversationId')->name('messages.store');
 
         Route::middleware(array_filter([config('inner-threads.routing.write_throttle')]))->group(function (): void {
+            Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
+            Route::post('profile/photo', [ProfileController::class, 'storePhoto'])->name('profile.photo.store');
+            Route::delete('profile/photo', [ProfileController::class, 'destroyPhoto'])->name('profile.photo.destroy');
             Route::post('conversations/direct', [ConversationController::class, 'direct'])->name('conversations.direct');
             Route::post('conversations/group', [ConversationController::class, 'group'])->name('conversations.group');
 

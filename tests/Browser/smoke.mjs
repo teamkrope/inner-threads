@@ -76,7 +76,7 @@ try {
     await desktop.locator('.inner-threads-launcher').click();
     await messageContaining(desktop, note).locator('.inner-threads-starred-marker').waitFor();
     const saved = await openStars(desktop);
-    await saved.getByRole('button').filter({ hasText: note }).click();
+    await saved.locator('article').filter({ hasText: note }).getByRole('button', { name: /^Show original message/ }).click();
     await messageContaining(desktop, note).locator('.inner-threads-starred-marker').waitFor();
     await desktop.getByRole('button', { name: 'Back to latest', exact: true }).click();
 
@@ -141,7 +141,7 @@ try {
     await search.fill(note);
     await desktop.locator('.inner-threads-inbox').getByText('No matching results.', { exact: true }).waitFor();
     const savedAgain = await openStars(desktop);
-    await savedAgain.getByRole('button').filter({ hasText: note }).click();
+    await savedAgain.locator('article').filter({ hasText: note }).getByRole('button', { name: /^Show original message/ }).click();
     const original = thread(desktop).locator('article').filter({ has: desktop.locator('.inner-threads-message-text').getByText(note, { exact: true }) });
     await original.getByRole('button', { name: 'Unstar this message', exact: true }).click();
     await original.locator('.inner-threads-starred-marker').waitFor({ state: 'detached' });
@@ -149,7 +149,7 @@ try {
     const updatedStars = await openStars(desktop);
     const starList = await (await starListResponse).json();
     assert.ok(starList.messages.every(message => message.text !== note));
-    assert.equal(await updatedStars.getByRole('button').filter({ hasText: note }).count(), 0);
+    assert.equal(await updatedStars.locator('article').filter({ hasText: note }).count(), 0);
 
     await updatedStars.getByRole('button', { name: 'Close starred messages' }).click();
     await desktop.getByRole('button', { name: 'Back to latest', exact: true }).click();

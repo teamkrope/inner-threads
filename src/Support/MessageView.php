@@ -6,7 +6,6 @@ namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use TeamKrope\InnerThreads\Contracts\UserDirectory;
 use TeamKrope\InnerThreads\Models\Attachment;
 use TeamKrope\InnerThreads\Models\Conversation;
 use TeamKrope\InnerThreads\Models\Membership;
@@ -17,7 +16,7 @@ use TeamKrope\InnerThreads\Models\ReceiptEvent;
 final class MessageView
 {
     public function __construct(
-        private readonly UserDirectory $directory,
+        private readonly ProfilePreferences $preferences,
         private readonly BodyCipher $cipher,
         private readonly LinkPreviews $linkPreviews,
     ) {}
@@ -28,7 +27,7 @@ final class MessageView
             return [];
         }
 
-        $messages->load(['attachments', 'reactions', 'replyTo' => fn ($query) => $query
+        $messages->load(['attachments', 'reactions' => fn ($query) => $query->orderBy('id'), 'replyTo' => fn ($query) => $query
             ->where('conversation_id', $conversation->id)
             ->where('id', '>', $membership->visible_after)
             ->notHiddenFor($context->actor)]);
@@ -38,7 +37,7 @@ final class MessageView
         }
         $authors = $messages->flatMap(fn (Message $message): array => array_filter([$message->sender, $message->replyTo?->sender]))
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
-        $profiles = $this->directory->profiles($context, $authors);
+        $profiles = $this->preferences->profiles($context, $authors);
         $conversation->loadMissing('members');
         $starred = DB::table('tkit_starred_messages')->where('membership_id', $membership->id)
             ->whereIn('message_id', $messages->modelKeys())->pluck('message_id')->flip();
@@ -94,20 +93,76 @@ final class MessageView
 
     public function starred(Context $context, Collection $messages): array
     {
-        $actors = $messages->flatMap(fn (Message $message): array => array_filter([$message->sender, $message->conversation_peer]))
+        $messages->load('conversation.members');
+        $chats = $messages->pluck('conversation')->filter()->unique('id');
+        $ids = $chats->flatMap(fn (Conversation $chat) => $chat->members->pluck('actor'))
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
-        $profiles = $this->directory->profiles($context, $actors);
+        $profiles = $this->preferences->profiles($context, $ids);
+        $conversations = [];
+        $rendered = [];
 
-        return $messages->map(fn (Message $message): array => [
-            'id' => $message->id,
-            'conversation_id' => $message->conversation_id,
-            'conversation_title' => $message->conversation_peer
-                ? ($profiles[Context::decode($message->conversation_peer)]['name'] ?? __('inner-threads::widget.unknown_user'))
-                : $message->conversation_title,
-            'sender_name' => $profiles[Context::decode($message->sender)]['name'] ?? __('inner-threads::widget.unknown_user'),
-            'text' => mb_strimwidth($this->cipher->read($message) ?? $message->attachmentLabel(), 0, 180, '…'),
-            'created_at' => $message->created_at->toISOString(),
-        ])->all();
+        foreach ($messages->groupBy('conversation_id') as $id => $entries) {
+            $chat = $entries->first()->conversation;
+            $own = $chat?->members->firstWhere('actor', $context->actor);
+            if (! $own) {
+                continue;
+            }
+            $members = $chat->members->map(function (Membership $member) use ($profiles): array {
+                $id = Context::decode($member->actor);
+
+                return ['id' => $id, 'name' => $profiles[$id]['name'] ?? __('inner-threads::widget.unknown_user')];
+            })->all();
+            $peer = $chat->members->first(fn (Membership $member): bool => $member->actor !== $context->actor);
+            $title = $chat->title;
+            if ($chat->type === 'direct') {
+                $name = $profiles[Context::decode(($peer ?? $own)->actor)]['name'] ?? __('inner-threads::widget.unknown_user');
+                $title = $peer ? $name : __('inner-threads::widget.self_title', ['name' => $name]);
+            }
+            $conversations[$id] = ['type' => $chat->type, 'members' => $members, 'title' => $title];
+            // Membership may have changed since the initial starred query.
+            $visible = new Collection($entries->filter(fn (Message $entry): bool => $entry->id > $own->visible_after)->all());
+            foreach ($this->render($context, $chat, $own, $visible) as $message) {
+                if ($message['starred']) {
+                    $rendered[$message['id']] = $message;
+                }
+            }
+        }
+
+        return [
+            'messages' => $messages->filter(fn (Message $entry): bool => isset($rendered[$entry->id]))
+                ->map(function (Message $entry) use ($rendered, $conversations): array {
+                    $message = $rendered[$entry->id];
+
+                    return [
+                        'id' => $entry->id,
+                        'conversation_id' => $entry->conversation_id,
+                        'conversation_title' => $conversations[$entry->conversation_id]['title'],
+                        'sender_name' => $message['sender_name'],
+                        'text' => mb_strimwidth($message['text'] ?? $entry->attachmentLabel(), 0, 180, '…'),
+                        'created_at' => $message['created_at'],
+                        'message' => $message,
+                    ];
+                })->values()->all(),
+            'conversations' => (object) $conversations,
+        ];
+    }
+
+    public function reactionDetails(Context $context, Message $message): array
+    {
+        $reactions = $message->reactions()->orderBy('id')->get();
+        $ids = $reactions->pluck('actor')->map([Context::class, 'decode'])->all();
+        $profiles = $this->preferences->profiles($context, $ids);
+
+        return $reactions->map(function (Reaction $reaction) use ($context, $profiles): array {
+            $profile = $profiles[Context::decode($reaction->actor)] ?? null;
+
+            return [
+                'emoji' => $reaction->emoji,
+                'name' => $profile['name'] ?? __('inner-threads::widget.unknown_user'),
+                'avatar_url' => $profile['avatar_url'] ?? null,
+                'is_me' => $reaction->actor === $context->actor,
+            ];
+        })->all();
     }
 
     private function attachment(Attachment $attachment, bool $voice, ?array $metadata): array
@@ -135,7 +190,7 @@ final class MessageView
     {
         $conversation->loadMissing('members');
         $members = $this->recipients($conversation, $message);
-        $profiles = $this->directory->profiles($context, $members->map(fn (Membership $member): string => Context::decode($member->actor))->all());
+        $profiles = $this->preferences->profiles($context, $members->map(fn (Membership $member): string => Context::decode($member->actor))->all());
         $events = ReceiptEvent::query()->whereIn('membership_id', $members->modelKeys())
             ->where('after_id', '<', $message->id)->where('through_id', '>=', $message->id)
             ->get()->groupBy('membership_id');

@@ -53,13 +53,85 @@ export function confirmAction(widget, prompt, label, callback, back = null) {
     cancel.focus();
 }
 
-export function showPicker(widget, conversation = null, { groupOnly = false, onReturn = null } = {}) {
+function watchPeople(widget, parent, search, onResult, { includeGroups = false, onInput } = {}) {
+    let timer;
+    let pending;
+    const find = async () => {
+        pending?.abort();
+        const controller = new AbortController();
+        pending = controller;
+        let results;
+        try {
+            results = await widget.client.get('people', {
+                q: search.value.trim(),
+                ...(includeGroups ? { include_groups: 1 } : {}),
+            }, controller.signal);
+        } catch (error) {
+            if (!controller.signal.aborted && isDrawerContent(widget, search)) widget.fail(error);
+        }
+        if (!controller.signal.aborted && isDrawerContent(widget, search)) onResult(results);
+    };
+    parent.addEventListener('close', () => {
+        clearTimeout(timer);
+        pending?.abort();
+    }, { once: true });
+    search.addEventListener('input', () => {
+        onInput?.();
+        clearTimeout(timer);
+        pending?.abort();
+        timer = setTimeout(() => void find(), 160);
+    });
+    void find();
+}
+
+export function showConversationPicker(widget) {
+    const { t } = widget;
+    const includeGroups = widget.config.features.groups;
+    const search = input(t(includeGroups ? 'find_people_or_groups' : 'find_people'));
+    search.maxLength = 100;
+    const list = element('div', 'inner-threads-people',
+        element('p', 'inner-threads-subtle', t('loading')));
+    const body = element('div', 'inner-threads-dialog-body inner-threads-conversation-picker',
+        element('div', 'inner-threads-search-field', icon('search'), search), list);
+    const parent = drawer(widget, t('new'), body);
+
+    const choice = (key, name, photo, group, action) => {
+        const row = button('', 'inner-threads-person', () => void perform(widget, row, action));
+        row.dataset.pickerKey = key;
+        row.append(avatar(name, photo, { small: true, group }), element('span', 'inner-threads-picker-name', name));
+        return row;
+    };
+    watchPeople(widget, parent, search, (data = {}) => {
+        const people = data.people?.filter(person => person.id !== widget.config.user.id) ?? [];
+        const self = widget.selfPerson(search.value);
+        if (self) people.unshift(self);
+        const groups = data.groups ?? [];
+        const active = document.activeElement;
+        const key = list.contains(active) ? active.dataset.pickerKey : null;
+        const groupRows = groups.map(group => choice('group:' + group.id, group.title, null, true, () => {
+            widget.resetSearch();
+            return widget.openChat(group.id);
+        }));
+        const personRows = people.map(person => choice('person:' + person.id, person.name, person.avatar_url, false,
+            () => widget.startDirect(person.id)));
+        const sections = [];
+        if (groupRows.length) sections.push(element('h4', 'inner-threads-search-label', t('groups')), ...groupRows);
+        if (personRows.length) {
+            if (groupRows.length) sections.push(element('h4', 'inner-threads-search-label', t('people')));
+            sections.push(...personRows);
+        }
+        list.replaceChildren(...(sections.length ? sections : [element('p', 'inner-threads-subtle', t('no_results'))]));
+        if (key) (sections.find(row => row.dataset.pickerKey === key) ?? search).focus({ preventScroll: true });
+    }, { includeGroups });
+    search.focus({ preventScroll: true });
+}
+
+export function showMemberPicker(widget, conversation = null, { onReturn = null } = {}) {
     const { t } = widget;
     const adding = Boolean(conversation);
-    let group = adding || groupOnly;
     const selected = new Map();
     const already = new Set(conversation?.members.map(member => member.id) ?? []);
-    const search = input(t('find_people'));
+    const search = input(t('search_members'));
     search.maxLength = 100;
     const { name, field, counter, isValid } = groupNameField(t('group_name'), widget.config.limits.group_name);
     const groupName = element('div', 'inner-threads-picker-group-name', field, counter);
@@ -74,25 +146,17 @@ export function showPicker(widget, conversation = null, { groupOnly = false, onR
     const chosen = element('div', 'inner-threads-picker-chosen', chips, more);
     const controls = element('div', 'inner-threads-picker-controls', groupName, members,
         element('div', 'inner-threads-search-field', icon('search'), search), chosen);
-    const toggle = button(t('create_group'), 'inner-threads-button');
-    toggle.hidden = adding || groupOnly || !widget.config.features.groups;
     const submit = button(t(adding ? 'add_members' : 'create_group'), 'inner-threads-button inner-threads-primary');
-    submit.hidden = !group;
     submit.disabled = true;
     const body = element('div', 'inner-threads-dialog-body inner-threads-picker', controls, list,
-        element('div', 'inner-threads-dialog-actions', toggle, submit));
+        element('div', 'inner-threads-dialog-actions', submit));
     const back = adding && onReturn ? () => onReturn() : null;
-    const parent = drawer(widget, t(adding ? 'add_members' : groupOnly ? 'new_group' : 'new'), body, back);
+    const parent = drawer(widget, t(adding ? 'add_members' : 'new_group'), body, back);
 
     let results = [];
     let loading = true;
     let showingSelected = false;
-    let timer;
-    let pending;
-    parent.addEventListener('close', () => {
-        clearTimeout(timer);
-        pending?.abort();
-    }, { once: true });
+    groupName.hidden = adding;
 
     const paint = () => {
         const active = document.activeElement;
@@ -100,20 +164,17 @@ export function showPicker(widget, conversation = null, { groupOnly = false, onR
         const activeIndex = activeList ? Array.from(activeList.children).indexOf(active) : -1;
         const people = [...selected.values()];
         if (!people.length) showingSelected = false;
-        const visiblePeople = showingSelected ? people : results.filter(person => !already.has(person.id));
+        const visiblePeople = showingSelected ? people : results.filter(person => !already.has(person.id)
+            && person.id !== widget.config.user.id);
         const personRows = visiblePeople.map(person => {
             const isSelected = selected.has(person.id);
             const row = button('', 'inner-threads-person', () => {
-                if (!group) {
-                    void perform(widget, row, () => widget.startDirect(person.id));
-                    return;
-                }
                 if (isSelected) selected.delete(person.id);
                 else if (selected.size + (adding ? already.size : 1) < widget.config.limits.groups) selected.set(person.id, person);
                 paint();
             });
             row.dataset.personId = person.id;
-            if (group) row.setAttribute('aria-pressed', String(isSelected));
+            row.setAttribute('aria-pressed', String(isSelected));
             row.append(avatar(person.name, person.avatar_url, { small: true }), element('span', 'inner-threads-picker-name', person.name));
             if (isSelected) {
                 row.append(element('span', 'inner-threads-checkmark', icon('check')));
@@ -141,13 +202,6 @@ export function showPicker(widget, conversation = null, { groupOnly = false, onR
         more.setAttribute('aria-label', showingSelected ? t('done') : t('show_selected_members').replace(':count', people.length));
         more.setAttribute('aria-expanded', String(showingSelected));
         chosen.hidden = !people.length;
-        toggle.textContent = t(group ? 'direct' : 'create_group');
-        groupName.hidden = !group || adding;
-        members.hidden = !group;
-        const searchLabel = t(group ? 'search_members' : 'find_people');
-        search.placeholder = searchLabel;
-        search.setAttribute('aria-label', searchLabel);
-        submit.hidden = !group;
         submit.disabled = !selected.size || (!adding && !isValid());
 
         if (activeList) {
@@ -158,44 +212,10 @@ export function showPicker(widget, conversation = null, { groupOnly = false, onR
         } else if (active === more && more.hidden) search.focus({ preventScroll: true });
     };
 
-    const find = async () => {
-        const controller = new AbortController();
-        pending?.abort();
-        pending = controller;
-        loading = true;
-        try {
-            const data = await widget.client.get('people', { q: search.value.trim() }, controller.signal);
-            if (controller.signal.aborted || !isDrawerContent(widget, list)) return;
-            results = data.people;
-        } catch (error) {
-            if (!controller.signal.aborted) widget.fail(error);
-        } finally {
-            if (!controller.signal.aborted && isDrawerContent(widget, list)) {
-                loading = false;
-                paint();
-            }
-        }
-    };
-
-    search.addEventListener('input', () => {
-        if (showingSelected) {
-            showingSelected = false;
-            paint();
-        }
-        clearTimeout(timer);
-        pending?.abort();
-        timer = setTimeout(() => void find(), 160);
-    });
     more.addEventListener('click', () => {
         showingSelected = !showingSelected;
         list.scrollTop = 0;
         paint();
-    });
-    toggle.addEventListener('click', () => {
-        group = !group;
-        selected.clear();
-        paint();
-        (group ? name : search).focus();
     });
     name.addEventListener('input', () => {
         submit.disabled = !selected.size || !isValid();
@@ -226,6 +246,16 @@ export function showPicker(widget, conversation = null, { groupOnly = false, onR
     }));
 
     paint();
-    (group && !adding ? name : search).focus({ preventScroll: true });
-    void find();
+    (adding ? search : name).focus({ preventScroll: true });
+    watchPeople(widget, parent, search, data => {
+        if (data) results = data.people;
+        loading = false;
+        paint();
+    }, {
+        onInput: () => {
+            if (!showingSelected) return;
+            showingSelected = false;
+            paint();
+        },
+    });
 }

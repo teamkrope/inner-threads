@@ -109,9 +109,28 @@ final class DirectMessagingTest extends TestCase
             ->assertJsonPath('conversation.id', $chat)->assertJsonPath('conversation.archived', true)
             ->assertJsonPath('conversation.unread_count', 1)->assertJsonPath('conversation.read_through', 0);
         $this->getJson($lookup.$inactive->id)->assertUnprocessable()->assertJsonValidationErrors('user_id');
-        $this->getJson($lookup.$amina->id)->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->getJson($lookup.$amina->id)->assertOk()->assertJsonPath('conversation', null);
         $this->actingAs($camelia)->getJson($lookup.$bilal->id)->assertOk()->assertJsonPath('conversation', null);
         $this->assertDatabaseCount('tkit_conversations', 1);
+    }
+
+    public function test_self_chat_uses_one_private_membership_and_does_not_create_unread_messages(): void
+    {
+        $amina = $this->user('Amina');
+        $bilal = $this->user('Bilal');
+        $chat = $this->direct($amina, $amina);
+        $this->assertSame($chat, $this->direct($amina, $amina));
+        $this->assertDatabaseCount('tkit_memberships', 1);
+        $id = $this->send($chat, 'Remember the spare key');
+
+        $this->getJson(self::API.'/conversations')->assertOk()
+            ->assertJsonPath('conversations.0.title', 'Amina (You)')
+            ->assertJsonPath('conversations.0.is_self', true)->assertJsonPath('unread_total', 0);
+        $this->getJson(self::API.'/conversations/direct?user_id='.$amina->id)->assertOk()
+            ->assertJsonPath('conversation.id', $chat)->assertJsonPath('conversation.member_count', 1);
+        $this->getJson(self::API."/conversations/{$chat}/messages/{$id}")->assertOk()
+            ->assertJsonPath('message.text', 'Remember the spare key');
+        $this->actingAs($bilal)->getJson(self::API."/conversations/{$chat}/messages")->assertNotFound();
     }
 
     public function test_reactions_edits_hides_tombstones_and_reply_visibility(): void
@@ -126,13 +145,21 @@ final class DirectMessagingTest extends TestCase
         $this->actingAs($bilal)->patchJson("{$base}/{$first}", ['text' => 'Unauthorized'])->assertForbidden();
         $this->putJson("{$base}/{$second}/reaction", ['emoji' => '👍'])->assertOk()->assertJsonPath('message.reactions.0.mine', true);
         $this->putJson("{$base}/{$second}/reaction", ['emoji' => '👍'])->assertOk()->assertJsonPath('message.reactions.0.count', 1);
+        $this->getJson("{$base}/{$second}/reactions")->assertOk()->assertJsonCount(1, 'reactions')
+            ->assertJsonPath('reactions.0.name', 'Bilal')->assertJsonPath('reactions.0.is_me', true);
+        $this->actingAs($amina)->getJson("{$base}/{$second}/reactions")->assertOk()
+            ->assertJsonPath('reactions.0.emoji', '👍')->assertJsonPath('reactions.0.is_me', false);
+        $this->actingAs($this->user('Outsider'))->getJson("{$base}/{$second}/reactions")->assertNotFound();
+        $this->actingAs($bilal);
         $this->putJson("{$base}/{$second}/reaction", ['emoji' => null])->assertOk()->assertJsonCount(0, 'message.reactions');
         $this->deleteJson("{$base}/{$first}", ['scope' => 'me'])->assertNoContent();
         $this->getJson("{$base}/{$first}")->assertNotFound();
+        $this->getJson("{$base}/{$first}/reactions")->assertNotFound();
         $this->getJson("{$base}/{$second}")->assertOk()->assertJsonPath('message.reply_to', null);
         $this->actingAs($amina)->getJson("{$base}/{$first}")->assertOk()->assertJsonPath('message.text', 'Edited words');
         $this->deleteJson("{$base}/{$first}", ['scope' => 'everyone'])->assertNoContent();
         $this->getJson("{$base}/{$first}")->assertOk()->assertJsonPath('message.text', null);
+        $this->getJson("{$base}/{$first}/reactions")->assertNotFound();
         $this->assertDatabaseHas('tkit_messages', ['id' => $first, 'body' => null, 'encrypted' => false]);
         config(['inner-threads.features.message_search' => true]);
         $this->getJson(self::API.'/search?q=Edited')->assertOk()->assertJsonCount(0, 'messages');

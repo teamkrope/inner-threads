@@ -32,6 +32,10 @@ INNER_THREADS_SMOKE_PASSWORD='your-fixture-password' npm run test:browser
 
 Use `CHROME_EXECUTABLE` to select an existing Chrome installation or `INNER_THREADS_SMOKE_URL` to change the local URL. The smoke test uses desktop and mobile browser sessions against the real Laravel API.
 
+## Upgrade a stable release
+
+Update the Composer constraint to `^1.2` and run `php artisan migrate`. The v1.2.0 migration adds profile preferences and keeps existing conversations, messages, and private file paths. Rebuild route and config caches. If the host serves published assets, run `php artisan vendor:publish --tag=inner-threads-assets --force` to deploy the updated module bundle.
+
 ## Upgrade from the placeholder package
 
 Fresh installs can follow the README. If an app already installed `unknown017/laravel-messages`, take a database and file backup and stop chat traffic during the update. Use `php artisan optimize:clear` before replacing the Composer dependency and refresh the repository URL. When upgrading, remove the old requirement and add `teamkrope/inner-threads` as part of the same Composer update.

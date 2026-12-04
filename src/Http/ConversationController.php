@@ -16,6 +16,7 @@ use TeamKrope\InnerThreads\Support\ConversationAccess;
 use TeamKrope\InnerThreads\Support\ConversationCommands;
 use TeamKrope\InnerThreads\Support\ConversationView;
 use TeamKrope\InnerThreads\Support\MessageRules;
+use TeamKrope\InnerThreads\Support\ProfilePreferences;
 
 final class ConversationController
 {
@@ -23,6 +24,7 @@ final class ConversationController
         private readonly ConversationAccess $access,
         private readonly ConversationCommands $commands,
         private readonly ConversationView $view,
+        private readonly ProfilePreferences $preferences,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -31,6 +33,7 @@ final class ConversationController
             'cursor' => ['nullable', 'string', 'max:500'],
             'archived' => ['sometimes', 'boolean'],
             'unread' => ['sometimes', 'boolean'],
+            'include_self' => ['sometimes', 'boolean'],
             'sync_unread' => ['sometimes', 'boolean'],
             'notifications' => ['sometimes', 'boolean'],
             'notifications_after' => ['nullable', 'integer', 'min:0'],
@@ -64,15 +67,30 @@ final class ConversationController
         $notifications = $cursor === null && ! $archived && ! $unread
             && ($data['notifications'] ?? false) && MessageRules::enabled('browser_notifications');
         $after = isset($data['notifications_after']) ? (int) $data['notifications_after'] : null;
+        if ($notifications) {
+            $preference = $this->preferences->notificationPreferences($context);
+            $notifications = ! $preference?->notifications_muted;
+            if ($after !== null) {
+                $after = max($after, (int) $preference?->notification_suppressed_through);
+            }
+        }
 
-        return response()->json([
-            ...$this->view->inbox(
-                $context, $page->getCollection(), $archived,
-                notifications: $notifications, after: $after,
-                syncUnread: $cursor === null && ($data['sync_unread'] ?? false),
-            ),
-            'next_cursor' => $page->nextCursor()?->encode(),
-        ]);
+        $result = $this->view->inbox(
+            $context, $page->getCollection(), $archived,
+            notifications: $notifications, after: $after,
+            syncUnread: $cursor === null && ($data['sync_unread'] ?? false),
+        );
+        $result['next_cursor'] = $page->nextCursor()?->encode();
+        if (! $archived && ! $unread && $cursor === null && ($data['include_self'] ?? false)) {
+            $self = collect($result['conversations'])->firstWhere('is_self', true);
+            if ($self === null) {
+                $existing = $this->commands->existingDirect($context, $context->id);
+                $self = $existing ? $this->view->detail($context, $existing) : null;
+            }
+            $result['self_conversation'] = $self;
+        }
+
+        return response()->json($result);
     }
 
     public function show(Request $request, int $conversationId): JsonResponse

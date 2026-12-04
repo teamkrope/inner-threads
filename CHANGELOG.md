@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 · 2026-12-04
+
+- Open **Your profile** to change your photo, choose a light or dark theme, and mute browser alerts across conversations while keeping unread badges. Preferences follow the account within its workspace.
+- Keep a private **Your name (You)** chat in the inbox from the start. The conversation picker searches people and existing groups.
+- Open one reaction badge to see who reacted and remove your own reaction. The badge shows the two most-used emoji and the total.
+- Read original message bubbles in **Starred messages**, **Links**, and **Documents**. Play saved voice notes inline and seek with smoother playback progress.
+- Send a mixed selection of photos and documents in one action. The widget creates a media message and a separate message for the documents. Larger photo galleries show up to four thumbnails with an overflow count.
+- Navigate out of floating conversations with Escape and confirm member removal or ownership transfer directly in Group info.
+
+After upgrading, run `php artisan migrate` to add `tkit_user_preferences` and rebuild cached routes and config. If you serve published assets, republish the complete bundle with `php artisan vendor:publish --tag=inner-threads-assets --force`.
+
+Laravel 12 (PHP 8.2+) and Laravel 13 (PHP 8.3+) are the supported targets for new installs.
+
 ## 1.1.0 · 2026-12-03
 
 - Refresh the inline and floating widgets with a neutral theme, bundled Poppins and Lucide icons, configurable branding and initial view, and improved desktop and mobile layouts.

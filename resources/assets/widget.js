@@ -1,7 +1,8 @@
 import { createInnerThreadsClient, echoSubscribe, messageFingerprint, messagePayload, newMessageId } from './client.js';
 import { avatar, button, canDeleteForEveryone, createChatDates, element, icon, iconButton, mentionPattern, messageLinks, renderDraftAttachment, renderLinkPreview, renderMessage, scaffold, setOverlayOpen, timeLabel } from './dom.js';
-import { showAttachment, showContact, showDraftAttachments, showMessageInfo, showStarred } from './details.js';
-import { showPicker } from './dialogs.js';
+import { showAttachment, showContact, showDraftAttachments, showMessageInfo, showReactionDetails, showStarred } from './details.js';
+import { showConversationPicker, showMemberPicker } from './dialogs.js';
+import { showProfile } from './profile.js';
 import { canRecordVoice, captureVoice, voiceTime } from './voice.js';
 
 const mounted = new WeakMap();
@@ -9,6 +10,12 @@ const historyWindow = 240;
 const historyEdge = 96;
 const goldenAngle = 137.507764;
 const inboxFilters = ['all', 'unread', 'groups', 'archived'];
+const composerEmoji = [
+    '😀', '😁', '😂', '😅', '🤣', '😊', '🙂', '🙃', '😉', '😍', '🥰', '😘',
+    '😎', '🤔', '😮', '😬', '😢', '😭', '🥺', '🥹', '😴', '😡', '🫡', '💀',
+    '👍', '👎', '👏', '🙌', '🙏', '🤝', '👋', '🤦', '✅', '🔥', '🎉', '✨',
+    '❤️', '💜', '💙', '💕', '💐', '👀', '💬', '📌', '🔧', '🚗', '☕',
+];
 const inboxParams = scope => scope === 'archived' ? { archived: 1 } : scope === 'unread' ? { unread: 1 } : {};
 
 function canRequestNotifications() {
@@ -67,7 +74,8 @@ class InnerThreadsWidget {
         root.dataset.mode = (options.mode ?? root.dataset.mode) === 'inline' ? 'inline' : 'floating';
         root.dataset.side = (options.side ?? root.dataset.side) === 'left' ? 'left' : 'right';
         const theme = options.theme ?? root.dataset.theme;
-        root.dataset.theme = ['light', 'dark', 'auto'].includes(theme) ? theme : 'light';
+        this.defaultTheme = ['light', 'dark', 'auto'].includes(theme) ? theme : 'light';
+        root.dataset.theme = this.defaultTheme;
         const accent = options.accent ?? root.dataset.accent;
         if (typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent)) root.style.setProperty('--inner-threads-accent', accent);
 
@@ -84,6 +92,9 @@ class InnerThreadsWidget {
         this.selectionEpoch = 0;
         this.inboxes = { active: inboxState(), unread: inboxState(), archived: inboxState() };
         this.messages = new Map();
+        this.localAttachments = options.localAttachments ?? root.hasAttribute('data-local-attachments');
+        this.localMessages = new Map();
+        this.localMessageSequence = 0;
         this.deleteSelection = new Map();
         this.senderColors = new Map();
         this.timelineRows = new Map();
@@ -136,18 +147,15 @@ class InnerThreadsWidget {
         });
         on(r.launcher, 'click', () => this.isOpen ? this.close() : void this.open(undefined, { selectLatest: true }));
         on(r.close, 'click', () => this.close());
-        on(r.browserNotifications, 'click', () => void this.toggleNotifications());
+        on(r.browserNotifications, 'click', () => void this.enableNotifications(r.browserNotifications, r.expand));
         on(r.expand, 'click', () => this.setExpanded(this.root.dataset.expanded !== 'true'));
         on(r.inboxOptions, 'click', () => this.config && this.showInboxOptions());
-        on(r.placeholderButton, 'click', () => this.config ? showPicker(this) : void this.boot());
+        on(r.placeholderButton, 'click', () => this.config ? showConversationPicker(this) : void this.boot());
         on(r.peer, 'click', () => {
             if (this.selected) showContact(this, this.selected);
         });
         on(r.scrim, 'click', () => this.closeDrawer());
-        on(r.back, 'click', () => {
-            this.clearSelection();
-            r.inbox.querySelector('button')?.focus();
-        });
+        on(r.back, 'click', () => this.backToInbox());
         for (const name of inboxFilters) on(r[name], 'click', () => this.filterInbox(name));
         on(r.search, 'input', () => this.queueSearch());
         on(r.attach, 'click', () => this.showAttachmentOptions());
@@ -180,7 +188,7 @@ class InnerThreadsWidget {
             this.addFiles(Array.from(event.dataTransfer.files));
         });
         on(r.emoji, 'click', () => this.openFlyout(r.emoji, r.emojis, 'emoji'));
-        for (const emoji of ['😀', '😁', '😂', '😊', '😍', '😘', '👍', '👏', '🙏', '🎉', '🔥', '✅', '🙂', '🤝', '💬', '📌', '❤️', '😅']) {
+        for (const emoji of composerEmoji) {
             r.emojis.append(button(emoji, 'inner-threads-emoji', () => {
                 const { selectionStart, selectionEnd, value, maxLength } = r.draft;
                 if (value.length - selectionEnd + selectionStart + emoji.length <= maxLength) {
@@ -236,8 +244,7 @@ class InnerThreadsWidget {
         on(r.voiceCancel, 'click', () => this.discardVoice());
         on(r.voicePause, 'click', () => this.toggleVoicePause());
         on(r.voiceStop, 'click', () => this.stopVoice(false));
-        on(r.voiceAudio, 'play', () => this.pauseVoicePlayback(r.voiceAudio));
-        on(r.timeline, 'play', event => {
+        on(r.panel, 'play', event => {
             if (event.target.matches('.inner-threads-voice-audio')) this.pauseVoicePlayback(event.target);
         }, { capture: true });
         on(window, 'pagehide', () => {
@@ -291,14 +298,16 @@ class InnerThreadsWidget {
             if (this.flyout) this.positionFlyout();
         });
         on(this.root, 'keydown', event => {
-            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
             if (this.flyout) this.closeFlyout(true);
             else if (r.attachmentPreview.hasAttribute('data-open')) this.closeAttachmentPreview();
             else if (r.drawer.hasAttribute('data-open')) this.closeDrawer();
             else if (this.deleteSelection.size) this.cancelDeleteSelection();
             else if (this.voice && !this.sending) this.discardVoice();
-            else if (this.root.dataset.expanded === 'true') this.setExpanded(false);
-            else if (!this.inline && this.isOpen) this.close();
+            else if (!this.inline && this.isOpen) {
+                if (this.selected || this.openingChat) this.backToInbox();
+                else this.close();
+            } else if (this.root.dataset.expanded === 'true') this.setExpanded(false);
             else return;
             event.preventDefault();
             event.stopPropagation();
@@ -324,6 +333,9 @@ class InnerThreadsWidget {
         this.ready = this.client.get('bootstrap').then(async config => {
             if (this.destroyed) return false;
             this.config = config;
+            this.config.profile ??= { theme: null, notifications_muted: false, has_photo: false };
+            this.directoryAvatar = config.user.avatar_url;
+            this.root.dataset.theme = this.config.profile.theme ?? this.defaultTheme;
             this.refs.search.parentElement.hidden = !config.features.search;
             this.refs.search.hidden = !config.features.search;
             this.refs.groups.hidden = !config.features.groups;
@@ -407,6 +419,13 @@ class InnerThreadsWidget {
         this.pauseVoicePlayback();
         this.cancelLinkLookup();
         this.clearDraftFiles();
+        for (const messages of this.localMessages.values()) {
+            for (const message of messages) {
+                for (const file of message.attachments) URL.revokeObjectURL(file.download_url);
+            }
+        }
+        this.localMessages.clear();
+        if (this.localProfilePhoto) URL.revokeObjectURL(this.localProfilePhoto.href);
         this.root.replaceChildren();
     }
 
@@ -475,6 +494,7 @@ class InnerThreadsWidget {
         const mailbox = this.inboxes[scope];
         const request = ++mailbox.request;
         const params = inboxParams(scope);
+        if (scope === 'active') params.include_self = 1;
         if (mailbox.extra.size) params.sync_unread = 1;
         if (scope === 'active' && this.notificationsEnabled) {
             params.notifications = 1;
@@ -494,6 +514,7 @@ class InnerThreadsWidget {
         }
         if (!mailbox.extra.size) mailbox.cursor = data.next_cursor;
         if (scope === 'active') {
+            if ('self_conversation' in data) this.selfChat = data.self_conversation;
             this.notify(data);
             this.refs.badge.hidden = data.unread_total === 0;
             this.refs.badge.textContent = data.unread_total > 99 ? '99+' : String(data.unread_total);
@@ -589,6 +610,7 @@ class InnerThreadsWidget {
 
     openDrawer() {
         this.exitVoiceControls();
+        this.pauseVoicePlayback();
         this.closeAttachmentPreview(false);
         const { drawer, scrim, body, tools, panel } = this.refs;
         if (drawer.hasAttribute('data-open')) {
@@ -609,6 +631,7 @@ class InnerThreadsWidget {
     closeDrawer(restore = true) {
         const { drawer, scrim, body, tools, panel } = this.refs;
         if (!drawer.hasAttribute('data-open')) return;
+        this.pauseVoicePlayback();
         if (this.flyout && drawer.contains(this.flyout.anchor)) this.closeFlyout();
         const origin = this.drawerOrigin;
         this.drawerOrigin = null;
@@ -625,10 +648,22 @@ class InnerThreadsWidget {
 
     showInboxOptions() {
         const options = element('div', 'inner-threads-action-items');
+        const profile = button(this.t('your_profile'), 'inner-threads-action', () => {
+            this.closeFlyout(true);
+            showProfile(this);
+        });
+        profile.prepend(icon('user'));
+        options.append(profile);
+        const self = button(this.t('message_yourself'), 'inner-threads-action', () => {
+            this.closeFlyout(true);
+            void this.startDirect(this.config.user.id);
+        });
+        self.prepend(icon('chat'));
+        options.append(self);
         if (this.config.features.groups) {
             const group = button(this.t('new_group'), 'inner-threads-action', () => {
                 this.closeFlyout(true);
-                showPicker(this, null, { groupOnly: true });
+                showMemberPicker(this);
             });
             group.prepend(icon('people'));
             options.append(group);
@@ -714,7 +749,9 @@ class InnerThreadsWidget {
         const menuWidth = flyout.offsetWidth;
         const menuHeight = flyout.offsetHeight;
         const rtl = getComputedStyle(this.root).direction === 'rtl';
-        const alignRight = kind === 'mention' ? rtl : !rtl;
+        const startAligned = kind === 'mention'
+            || (kind === 'reaction-details' && anchor.closest('.inner-threads-message')?.dataset.mine !== 'true');
+        const alignRight = startAligned ? rtl : !rtl;
         const preferred = alignRight ? rect.right - menuWidth : rect.left;
         const above = rect.top - menuHeight - 8;
         const below = rect.bottom + 8;
@@ -889,12 +926,21 @@ class InnerThreadsWidget {
         const { rows, extra, cursor } = this.inboxes[this.inboxScope];
         const entries = new Map(extra);
         rows?.forEach(chat => entries.set(chat.id, chat));
+        if (this.inboxFilter === 'all' && rows) {
+            const self = this.selfChat ?? [...entries.values()].find(chat => chat.is_self);
+            if (self) {
+                if (!entries.has(self.id)) entries.set(self.id, self);
+            } else {
+                const { name, avatar_url } = this.selfPerson('');
+                entries.set(0, { id: 0, type: 'direct', title: name, avatar_url, is_self: true, unread_count: 0 });
+            }
+        }
         const today = this.dates.day(Date.now());
         const chats = [...entries.values()].sort((a, b) => (b.latest?.id ?? 0) - (a.latest?.id ?? 0) || b.id - a.id)
             .filter(chat => this.inboxFilter === 'archived' || (!chat.archived
                 && (this.inboxFilter === 'all' || (this.inboxFilter === 'unread' && chat.unread_count > 0)
                     || (this.inboxFilter === 'groups' && chat.type === 'group'))));
-        const viewKey = JSON.stringify([chats, this.inboxFilter, this.searchingFor, this.searchHits,
+        const viewKey = JSON.stringify([chats, this.config.user.avatar_url, this.inboxFilter, this.searchingFor, this.searchHits,
             this.selected?.id ?? this.openingChat?.id, cursor, rows === null, today]);
         if (this.inboxView === viewKey) return;
         this.inboxView = viewKey;
@@ -911,8 +957,11 @@ class InnerThreadsWidget {
         }
 
         const items = chats.map(chat => {
-            const item = button('', 'inner-threads-chat-row', () => void this.openChat(chat.id));
-            item.dataset.conversationId = String(chat.id);
+            const item = button('', 'inner-threads-chat-row', () => {
+                if (chat.id) void this.openChat(chat.id);
+                else void this.startDirect(this.config.user.id);
+            });
+            if (chat.id) item.dataset.conversationId = String(chat.id);
             item.toggleAttribute('data-unread', chat.unread_count > 0);
             item.setAttribute('aria-current', (this.selected?.id ?? this.openingChat?.id) === chat.id ? 'true' : 'false');
             const group = chat.type === 'group';
@@ -944,7 +993,7 @@ class InnerThreadsWidget {
                 time.dateTime = stamp;
                 time.title = timeLabel(stamp, this.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: this.dates.timeZone });
             }
-            item.append(avatar(chat.title, chat.avatar_url, { group }), info, element('span', 'inner-threads-chat-meta', time, count));
+            item.append(avatar(chat.title, chat.is_self ? this.config.user.avatar_url : chat.avatar_url, { group }), info, element('span', 'inner-threads-chat-meta', time, count));
             if (unreadLabel) item.append(unreadLabel);
 
             return item;
@@ -970,7 +1019,10 @@ class InnerThreadsWidget {
         const add = (title, list, make) => {
             if (list.length) sections.push(element('h4', 'inner-threads-search-label', this.t(title)), ...list.map(make));
         };
-        add('people', hits.people, person => {
+        const self = this.selfPerson(this.searchingFor);
+        const people = hits.people.filter(person => person.id !== this.config.user.id);
+        if (self) people.unshift(self);
+        add('people', people, person => {
             const row = button('', 'inner-threads-result', () => void this.startDirect(person.id));
             row.append(avatar(person.name, person.avatar_url, { small: true }), element('span', '', person.name));
             return row;
@@ -984,6 +1036,14 @@ class InnerThreadsWidget {
         this.refs.inbox.replaceChildren(...sections);
     }
 
+    selfPerson(query) {
+        const user = this.config.user;
+        const name = this.t('self_title').replace(':name', user.name);
+        const term = query.trim().toLocaleLowerCase();
+        return !term || [name, this.t('message_yourself')].some(value => value.toLocaleLowerCase().includes(term))
+            ? { ...user, name } : null;
+    }
+
     inboxPlaceholder(label) {
         return element('div', 'inner-threads-inbox-placeholder',
             icon('chat'),
@@ -995,6 +1055,7 @@ class InnerThreadsWidget {
         try {
             const { conversation } = await this.client.write('POST', 'conversations/direct', { user_id: id }, signal);
             if (epoch !== this.selectionEpoch || signal?.aborted) return;
+            if (conversation.is_self) this.selfChat = conversation;
             this.resetSearch();
             await this.openChat(conversation.id);
             await this.loadInbox();
@@ -1065,10 +1126,16 @@ class InnerThreadsWidget {
         }
     }
 
+    backToInbox() {
+        this.clearSelection();
+        this.refs.sidebar.focus({ preventScroll: true });
+    }
+
     clearSelection({ keepDraft = false } = {}) {
         this.closeAttachmentPreview(false);
         this.closeDrawer(false);
         this.closeFlyout();
+        this.pauseVoicePlayback();
         this.selectionEpoch++;
         this.selectionAbort?.abort();
         this.historyRequest = null;
@@ -1121,13 +1188,15 @@ class InnerThreadsWidget {
         r.peer.disabled = !this.selected;
         if (!visible) return;
         const description = chat?.type === 'group'
-            ? chat.member_count + ' ' + this.t('members').toLowerCase() : chat ? this.t('direct') : '';
+            ? chat.member_count + ' ' + this.t('members').toLowerCase()
+            : chat ? this.t(chat.is_self ? 'message_yourself' : 'direct') : '';
         const title = chat?.title ?? this.t('messages');
-        const key = JSON.stringify([title, chat?.avatar_url, chat?.type, description]);
+        const photo = chat?.is_self ? this.config.user.avatar_url : chat?.avatar_url;
+        const key = JSON.stringify([title, photo, chat?.type, description]);
         if (this.headerKey !== key) {
             this.headerKey = key;
             r.peer.setAttribute('aria-label', this.t(chat?.type === 'group' ? 'group_info' : 'contact_info') + ' · ' + title);
-            r.peer.replaceChildren(chat ? avatar(title, chat.avatar_url, { group: chat.type === 'group' }) : '',
+            r.peer.replaceChildren(chat ? avatar(title, photo, { group: chat.type === 'group' }) : '',
                 element('span', 'inner-threads-peer-info', element('strong', 'inner-threads-peer-title', title),
                     description ? element('span', 'inner-threads-subtle', description) : null));
         }
@@ -1286,7 +1355,13 @@ class InnerThreadsWidget {
         const today = this.dates.day(Date.now());
         this.timelineDay = today;
         let lastDay = null;
-        for (const message of this.ordered()) {
+        const messages = this.ordered();
+        const local = this.nextAfter === null ? this.localMessages.get(this.selected?.id) : null;
+        if (local?.length) {
+            messages.push(...local);
+            messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
+        }
+        for (const message of messages) {
             const old = this.timelineRows.get(message.id);
             const day = old?.message === message ? old.day : this.dates.day(message.created_at);
             if (day !== null && day !== lastDay) {
@@ -1709,7 +1784,7 @@ class InnerThreadsWidget {
     }
 
     pauseVoicePlayback(except = null) {
-        for (const audio of [this.refs.voiceAudio, ...this.refs.timeline.querySelectorAll('.inner-threads-voice-audio')]) {
+        for (const audio of this.refs.panel.querySelectorAll('.inner-threads-voice-audio')) {
             if (audio !== except && !audio.paused) audio.pause();
         }
     }
@@ -1810,6 +1885,13 @@ class InnerThreadsWidget {
                 if (epoch !== this.selectionEpoch) return;
                 parts.link_preview_url = link?.preview?.url ?? null;
             }
+            if (!editing && this.localAttachments && (parts.voice_message || parts.attachments.length)) {
+                this.sendLocalAttachments(id, parts);
+                this.clearDraft();
+                if (this.nextAfter !== null) await this.openChat(id);
+                else this.renderTimeline('bottom');
+                return;
+            }
             let response;
             if (editing) {
                 const update = { text };
@@ -1819,7 +1901,9 @@ class InnerThreadsWidget {
             } else {
                 const fingerprint = messageFingerprint(parts);
                 if (this.retry?.fingerprint !== fingerprint) this.retry = { fingerprint, id: newMessageId() };
-                response = await this.client.write('POST', messagesPath(id), messagePayload({ ...parts, client_id: this.retry.id }));
+                response = await this.client.write('POST', messagesPath(id), messagePayload({
+                    ...parts, client_id: this.retry.id, ...(parts.attachments.length ? { split_attachments: true } : {}),
+                }));
             }
 
             if (epoch !== this.selectionEpoch) return;
@@ -1827,7 +1911,7 @@ class InnerThreadsWidget {
             if (this.nextAfter !== null && !editing) {
                 await this.openChat(id);
             } else {
-                this.merge([response.message]);
+                this.merge(response.messages ?? [response.message]);
                 if (!editing) this.limitHistory('after');
                 this.renderTimeline(editing ? 'auto' : 'bottom');
             }
@@ -1841,6 +1925,40 @@ class InnerThreadsWidget {
                 (this.voice ? this.refs.send : this.refs.draft).focus({ preventScroll: true });
             }
         }
+    }
+
+    sendLocalAttachments(conversation, parts) {
+        const messages = this.localMessages.get(conversation) ?? [];
+        const user = this.config.user;
+        const created = new Date().toISOString();
+        const files = parts.voice_message ? [parts.voice_message] : parts.attachments;
+        const attachments = files.map((file, index) => {
+            const source = URL.createObjectURL(file);
+            const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+            return {
+                id: index + 1, name: file.name, bytes: file.size, mime_type: file.type, localFile: file,
+                download_url: source, preview_url: kind ? source : null, preview_type: kind,
+                ...(parts.voice_message ? {
+                    audio_url: source, audio_duration_ms: parts.voice_duration_ms, audio_waveform: parts.voice_waveform,
+                } : {}),
+            };
+        });
+        const media = attachments.filter(file => file.preview_type);
+        const documents = attachments.filter(file => !file.preview_type);
+        const batches = media.length && documents.length ? [media, documents] : [attachments];
+        for (const [index, batch] of batches.entries()) {
+            messages.push({
+                id: 'local-' + ++this.localMessageSequence, conversation_id: conversation, created_at: created,
+                local_only: true, is_mine: true, sender_id: user.id, sender_name: user.name, reactions: [],
+                attachments: batch, text: index === 0 ? parts.text : null, mentions: index === 0 ? (parts.mentions ?? []) : [],
+                link_preview: index === 0 ? this.linkDraft?.preview : null,
+                reply_to: index === 0 && this.reply ? {
+                    id: this.reply.id, sender_name: this.reply.sender_name,
+                    text: this.reply.text || this.reply.attachments[0]?.name || this.t('attachment'),
+                } : null,
+            });
+        }
+        this.localMessages.set(conversation, messages);
     }
 
     canSelectMessage(message) {
@@ -1919,6 +2037,10 @@ class InnerThreadsWidget {
         cancelSelection.disabled = deleteSelection.disabled = Boolean(this.deleting);
         if (!active && !wasSelecting) return;
         for (const [id, { node, message }] of this.timelineRows) {
+            if (message.local_only) {
+                node.inert = active;
+                continue;
+            }
             const checked = this.deleteSelection.has(id);
             const checkbox = node.firstElementChild;
             checkbox.hidden = !active || (!checked && !this.canSelectMessage(message));
@@ -2029,6 +2151,10 @@ class InnerThreadsWidget {
     }
 
     messageAction(kind, message, value) {
+        if (kind === 'reaction-details') {
+            showReactionDetails(this, message, value);
+            return;
+        }
         this.closeFlyout(kind === 'star' && this.refs.flyout.contains(document.activeElement));
         if (kind === 'select-delete') {
             this.toggleDeleteSelection(message.id);
@@ -2062,38 +2188,109 @@ class InnerThreadsWidget {
             return;
         }
 
-        const id = this.selected.id;
-        const epoch = this.selectionEpoch;
-        const path = messagesPath(id) + '/' + message.id;
-        const run = async () => {
-            if (kind === 'star') {
-                const restoreFocus = value?.matches(':focus-visible');
-                const { starred } = await this.client.write('PUT', path + '/star', { starred: !message.starred });
-                if (epoch !== this.selectionEpoch || !this.messages.has(message.id)) return;
-                this.merge([{ ...this.messages.get(message.id), starred }]);
-                this.renderTimeline();
-                if (restoreFocus) {
+        if (kind === 'star') {
+            const restoreFocus = value?.matches(':focus-visible');
+            void this.setMessageStar(message).then(() => {
+                if (restoreFocus && this.selected?.id === message.conversation_id) {
                     this.timelineRows.get(message.id)?.node.querySelector('.inner-threads-message-more')?.focus({ preventScroll: true });
                 }
-                return;
-            }
-            const { message: updated } = await this.client.write('PUT', path + '/reaction', { emoji: value });
-            if (epoch !== this.selectionEpoch) return;
+            }).catch(error => this.fail(error));
+        } else if (kind === 'react') {
+            void this.changeReaction(message, value).catch(error => this.fail(error));
+        }
+    }
+
+    async changeReaction(message, emoji) {
+        const path = messagesPath(message.conversation_id) + '/' + message.id;
+        const { message: updated } = await this.client.write('PUT', path + '/reaction', { emoji });
+        if (this.selected?.id === message.conversation_id && this.messages.has(message.id)) {
             this.merge([updated]);
             this.renderTimeline();
-            await this.loadInbox();
-        };
+        }
+        return updated;
+    }
 
-        void run().catch(error => this.fail(error));
+    async setMessageStar(message) {
+        const path = messagesPath(message.conversation_id) + '/' + message.id;
+        const { starred } = await this.client.write('PUT', path + '/star', { starred: !message.starred });
+        const current = this.selected?.id === message.conversation_id && this.messages.get(message.id);
+        if (current) {
+            this.merge([{ ...current, starred }]);
+            this.renderTimeline();
+        }
+        return { ...message, starred };
+    }
+
+    renderSavedMessage(message, conversation, { preview, update, jump }) {
+        const members = conversation.members ?? [];
+        const group = conversation.type === 'group';
+        if (group && members.some(member => !this.senderColors.has(member.id))) {
+            for (const id of members.map(member => member.id).sort()) this.colorForSender(id);
+        }
+        return renderMessage(message, {
+            t: this.t, config: this.config, client: this.client, locale: this.locale, timeZone: this.dates.timeZone,
+            members, senderColor: group ? this.colorForSender(message.sender_id) : null, saved: true,
+            action: (kind, entry, value) => {
+                if (kind === 'jump') {
+                    if (jump) jump(entry.id);
+                    else void this.jumpToMessage(message.conversation_id, entry.id);
+                }
+                if (kind === 'preview') preview(entry, value);
+                if (kind === 'reaction-details') showReactionDetails(this, entry, value, update);
+                if (kind === 'star') void this.setMessageStar(entry).then(update).catch(error => this.fail(error));
+            },
+        });
+    }
+
+    async updateProfile(changes) {
+        const state = await this.client.write('PATCH', 'profile', changes);
+        this.applyProfile(state);
+    }
+
+    applyProfile({ user, profile }) {
+        if (this.destroyed) return;
+        this.directoryAvatar = user.avatar_url;
+        this.config.user = this.localProfilePhoto ? { ...user, avatar_url: this.localProfilePhoto } : user;
+        this.config.profile = profile;
+        this.root.dataset.theme = profile.theme ?? this.defaultTheme;
+        this.syncNotificationState();
+        this.renderInbox();
+        if (this.selected?.is_self) this.renderHeader();
+    }
+
+    async saveProfilePhoto(photo) {
+        if (this.destroyed) return;
+        if (this.localAttachments) {
+            if (this.localProfilePhoto) URL.revokeObjectURL(this.localProfilePhoto.href);
+            this.localProfilePhoto = new URL(URL.createObjectURL(photo));
+            this.applyProfile({ user: { ...this.config.user, avatar_url: this.directoryAvatar }, profile: this.config.profile });
+            return;
+        }
+        const data = new FormData();
+        data.append('photo', photo, 'profile.jpg');
+        this.applyProfile(await this.client.write('POST', 'profile/photo', data));
+    }
+
+    async removeProfilePhoto() {
+        if (this.localAttachments) {
+            if (this.localProfilePhoto) URL.revokeObjectURL(this.localProfilePhoto.href);
+            this.localProfilePhoto = null;
+            this.applyProfile({ user: { ...this.config.user, avatar_url: this.directoryAvatar }, profile: this.config.profile });
+            return;
+        }
+        this.applyProfile(await this.client.write('DELETE', 'profile/photo'));
+    }
+
+    async setMuteAll(muted) {
+        await this.updateProfile({ notifications_muted: muted });
+        if (!muted && this.notificationPermission === 'granted') this.setNotificationPreference(true);
     }
 
     restoreNotifications() {
         const available = this.config.features.browser_notifications && canRequestNotifications();
-        this.refs.browserNotifications.hidden = !available;
-        this.refs.body.toggleAttribute('data-notification-bell', available);
         if (!available) {
             this.notificationKey = null;
-            this.notificationsEnabled = false;
+            this.syncNotificationState();
             return;
         }
         const path = new URL(this.client.base ?? window.location.href, document.baseURI).pathname;
@@ -2104,22 +2301,32 @@ class InnerThreadsWidget {
             this.notificationsOptedIn = false;
         }
         this.syncNotificationState();
+        if (!this.notificationObserver) {
+            this.notificationObserver = navigator.permissions?.query({ name: 'notifications' }).then(status => {
+                if (!this.destroyed) status.addEventListener('change', () => this.syncNotificationState(), { signal: this.listeners.signal });
+            }).catch(() => {}); // Focus and polling also pick up permission changes.
+        }
     }
 
     syncNotificationState() {
-        if (!this.notificationKey) return;
-        const enabled = this.notificationsOptedIn && Notification.permission === 'granted';
+        const permission = this.notificationKey ? Notification.permission : null;
+        const enabled = permission === 'granted' && Boolean(this.notificationsOptedIn)
+            && !this.config.profile.notifications_muted;
         if (this.notificationsEnabled && !enabled) {
             this.noticeFloor = null;
             this.noticeSeen.clear();
         }
+        const changed = permission !== this.notificationPermission || enabled !== this.notificationsEnabled;
+        this.notificationPermission = permission;
         this.notificationsEnabled = enabled;
-        const state = String(this.notificationsEnabled);
-        const button = this.refs.browserNotifications;
-        if (button.getAttribute('aria-pressed') !== state) button.setAttribute('aria-pressed', state);
+        const show = Boolean(permission && permission !== 'granted');
+        this.refs.browserNotifications.hidden = !show;
+        this.refs.body.toggleAttribute('data-notification-bell', show);
+        if (changed) this.root.dispatchEvent(new Event('inner-threads:notification-state'));
     }
 
     setNotificationPreference(enabled) {
+        if (!this.notificationKey || this.destroyed) return;
         this.notificationsOptedIn = enabled;
         try {
             localStorage.setItem(this.notificationKey, enabled ? '1' : '0');
@@ -2134,32 +2341,32 @@ class InnerThreadsWidget {
         }
     }
 
-    async toggleNotifications() {
-        const button = this.refs.browserNotifications;
-        if (button.hidden || button.disabled) return;
+    async enableNotifications(control, fallback) {
         this.syncNotificationState();
-        if (this.notificationsEnabled) {
-            this.setNotificationPreference(false);
-            return;
-        }
-        if (Notification.permission === 'granted') {
-            this.setNotificationPreference(true);
-            return;
-        }
-        if (Notification.permission === 'denied') {
+        if (control.disabled || !this.notificationPermission) return;
+        if (this.notificationPermission === 'denied') {
             this.status(this.t('notification_denied'), true);
             return;
         }
-        button.disabled = true;
+
+        control.disabled = true;
         try {
-            const permission = await Notification.requestPermission();
+            const permission = this.notificationPermission === 'granted'
+                ? 'granted' : await Notification.requestPermission();
             if (this.destroyed) return;
-            this.setNotificationPreference(permission === 'granted');
-            if (permission === 'denied') this.status(this.t('notification_denied'), true);
+            if (permission === 'granted') {
+                this.setNotificationPreference(true);
+            } else {
+                this.syncNotificationState();
+                if (permission === 'denied') this.status(this.t('notification_denied'), true);
+            }
         } catch (error) {
             if (!this.destroyed) this.fail(error);
         } finally {
-            button.disabled = false;
+            control.disabled = false;
+            if (!this.destroyed && control.hidden && !document.activeElement?.closest('.inner-threads')) {
+                fallback?.focus({ preventScroll: true });
+            }
         }
     }
 

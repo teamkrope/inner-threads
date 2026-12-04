@@ -218,11 +218,13 @@ final class ConversationCommands
 
     private function directPair(Context $context, string $person): array
     {
-        $this->requirePeople($context, [$person], 'user_id');
+        if ($person !== $context->id) {
+            $this->requirePeople($context, [$person], 'user_id');
+        }
         $participants = [$context->actor, Context::encode($person)];
         sort($participants, SORT_STRING);
 
-        return [$participants, hash('sha256', implode(':', $participants))];
+        return [array_unique($participants), hash('sha256', implode(':', $participants))];
     }
 
     private function requirePeople(Context $context, array $people, string $field): void

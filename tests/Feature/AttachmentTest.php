@@ -6,6 +6,7 @@ namespace TeamKrope\InnerThreads\Tests\Feature;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use TeamKrope\InnerThreads\Models\Attachment;
 use TeamKrope\InnerThreads\Tests\TestCase;
 
@@ -56,6 +57,40 @@ final class AttachmentTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('attachments.0');
         $this->post($path, ['attachment_count' => 51, 'attachments' => $files], ['Accept' => 'application/json'])
             ->assertCreated()->assertJsonCount(51, 'message.attachments');
+    }
+
+    public function test_mixed_batch_splits_media_and_documents_in_one_idempotent_send(): void
+    {
+        Storage::fake('local');
+        $recipient = $this->user('Bilal');
+        $chat = $this->direct($this->user('Amina'), $recipient);
+        $path = self::API."/conversations/{$chat}/messages";
+        $key = (string) Str::uuid();
+        $data = fn () => [
+            'client_id' => $key,
+            'text' => 'Comparison photos and the signed quote',
+            'split_attachments' => true,
+            'attachment_count' => 7,
+            'attachments' => [
+                UploadedFile::fake()->createWithContent('quote.txt', 'Original quote'),
+                ...array_map(fn (int $number) => UploadedFile::fake()->create("angle-{$number}.png", 1, 'image/png'), range(1, 6)),
+            ],
+        ];
+        $first = $this->post($path, $data(), ['Accept' => 'application/json'])->assertCreated()
+            ->assertJsonCount(2, 'messages')->assertJsonCount(6, 'message.attachments')
+            ->assertJsonPath('messages.0.text', 'Comparison photos and the signed quote')
+            ->assertJsonPath('messages.1.text', null)
+            ->assertJsonPath('messages.1.attachments.0.name', 'quote.txt');
+
+        $this->post($path, $data(), ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('messages.0.id', $first->json('messages.0.id'))
+            ->assertJsonPath('messages.1.id', $first->json('messages.1.id'));
+        $this->assertDatabaseCount('tkit_messages', 2);
+        $this->assertDatabaseCount('tkit_attachments', 7);
+        $this->actingAs($recipient)->getJson($path)->assertOk()
+            ->assertJsonPath('messages.1.id', $first->json('messages.1.id'));
+        $this->get($first->json('messages.1.attachments.0.download_url'))->assertOk()
+            ->assertStreamedContent('Original quote');
     }
 
     public function test_private_downloads_check_membership_and_delete_removes_the_file(): void

@@ -7,7 +7,6 @@ namespace TeamKrope\InnerThreads\Support;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
-use TeamKrope\InnerThreads\Contracts\UserDirectory;
 use TeamKrope\InnerThreads\Models\Conversation;
 use TeamKrope\InnerThreads\Models\Membership;
 use TeamKrope\InnerThreads\Models\Message;
@@ -15,7 +14,7 @@ use TeamKrope\InnerThreads\Models\Message;
 final class ConversationView
 {
     public function __construct(
-        private readonly UserDirectory $directory,
+        private readonly ProfilePreferences $preferences,
         private readonly BodyCipher $cipher,
         private readonly ConversationAccess $access,
     ) {}
@@ -61,7 +60,7 @@ final class ConversationView
         $conversations->load('members');
         $profileIds = $conversations->flatMap(fn (Conversation $chat) => $chat->members->pluck('actor'))
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
-        $profiles = $this->directory->profiles($context, $profileIds);
+        $profiles = $this->preferences->profiles($context, $profileIds);
 
         $latestQuery = Message::query()->select('tkit_messages.id')
             ->whereColumn('tkit_messages.conversation_id', 'own.conversation_id')
@@ -76,13 +75,19 @@ final class ConversationView
         return $conversations->map(function (Conversation $chat) use ($context, $profiles, $counts, $latest, $detail): array {
             $own = $chat->members->first(fn (Membership $member): bool => $member->actor === $context->actor);
             $peer = $chat->type === 'direct' ? $chat->members->first(fn (Membership $member): bool => $member->actor !== $context->actor) : null;
-            $profile = $peer ? $this->profile($profiles, $peer->actor) : null;
+            $self = $chat->type === 'direct' && $peer === null;
+            $profile = $peer ? $this->profile($profiles, $peer->actor) : ($self ? $this->profile($profiles, $context->actor) : null);
+            $title = $chat->type === 'direct' ? $profile['name'] : $chat->title;
+            if ($self) {
+                $title = __('inner-threads::widget.self_title', ['name' => $title]);
+            }
             $message = $latest->get($chat->id);
             $voice = $message?->is_voice && $message->deleted_at === null;
             $result = [
                 'id' => $chat->id,
                 'type' => $chat->type,
-                'title' => $chat->type === 'direct' ? ($profile['name'] ?? __('inner-threads::widget.unknown_user')) : $chat->title,
+                'title' => $title,
+                'is_self' => $self,
                 'avatar_url' => $profile['avatar_url'] ?? null,
                 'member_count' => $chat->members->count(),
                 'role' => $own?->role,

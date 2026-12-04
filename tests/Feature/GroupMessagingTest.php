@@ -68,6 +68,34 @@ final class GroupMessagingTest extends TestCase
         $this->assertDatabaseCount('tkit_messages', 2);
     }
 
+    public function test_conversation_picker_finds_only_groups_the_viewer_can_open(): void
+    {
+        $owner = $this->user('Owner');
+        $member = $this->user('Member');
+        $outsider = $this->user('Outsider');
+        $path = self::API.'/conversations/group';
+        $group = $this->actingAs($owner)->postJson($path, [
+            'title' => 'Shop floor', 'user_ids' => [(string) $member->id],
+        ])->assertCreated()->json('conversation.id');
+        $this->postJson($path, [
+            'title' => 'Shop office', 'user_ids' => [(string) $outsider->id],
+        ])->assertCreated();
+
+        $people = self::API.'/people';
+        $picker = $people.'?include_groups=1';
+        $this->actingAs($member)->getJson($people)->assertOk()->assertJsonMissingPath('groups');
+        $this->getJson($picker)->assertOk()->assertJsonPath('groups', [
+            ['id' => $group, 'title' => 'Shop floor'],
+        ]);
+        $this->getJson($picker.'&q=FLO')->assertOk()->assertJsonPath('groups.0.id', $group);
+        $this->getJson($picker.'&q=office')->assertOk()->assertJsonCount(0, 'groups');
+        $this->putJson(self::API."/conversations/{$group}/archive", ['archived' => true])->assertNoContent();
+        $this->getJson($picker)->assertOk()->assertJsonCount(0, 'groups');
+        $this->getJson($picker.'&q=floor')->assertOk()->assertJsonPath('groups.0.id', $group);
+        config(['inner-threads.features.groups' => false]);
+        $this->getJson($picker.'&q=floor')->assertOk()->assertJsonCount(0, 'groups');
+    }
+
     public function test_workspace_and_directory_rules_apply_to_discovery_and_existing_records(): void
     {
         config(['inner-threads.directory' => TeamDirectory::class]);

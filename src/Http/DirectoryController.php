@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Http;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use TeamKrope\InnerThreads\Support\ConversationAccess;
 use TeamKrope\InnerThreads\Support\ConversationCommands;
 use TeamKrope\InnerThreads\Support\MessageRules;
 use TeamKrope\InnerThreads\Support\PublicWeb;
+use TeamKrope\InnerThreads\Support\ProfilePreferences;
 use TeamKrope\InnerThreads\Support\Realtime;
 
 final class DirectoryController
@@ -25,20 +27,16 @@ final class DirectoryController
         private readonly UserDirectory $directory,
         private readonly ConversationAccess $access,
         private readonly BodyCipher $cipher,
+        private readonly ProfilePreferences $preferences,
     ) {}
 
     public function bootstrap(Request $request): JsonResponse
     {
         $context = Context::fromRequest($request);
-        $profile = $this->directory->profiles($context, [$context->id])[$context->id] ?? [
-            'id' => $context->id,
-            'name' => (string) ($context->viewer->name ?? __('inner-threads::widget.you')),
-            'avatar_url' => null,
-        ];
         $poll = max(3000, (int) config('inner-threads.realtime.poll_interval_ms'));
 
         return response()->json([
-            'user' => $profile,
+            ...$this->preferences->current($context),
             'features' => config('inner-threads.features'),
             'limits' => [
                 'delete_selection' => MessageRules::MAX_DELETE_BATCH,
@@ -46,6 +44,7 @@ final class DirectoryController
                 'files' => Attachments::maxFiles(),
                 'file_bytes' => Attachments::maxKilobytes() * 1024,
                 'groups' => max(2, min(200, (int) config('inner-threads.groups.max_members'))),
+                'profile_photo_bytes' => ProfilePreferences::MAX_PHOTO_KILOBYTES * 1024,
                 'group_name' => ConversationCommands::MAX_GROUP_TITLE_LENGTH,
                 'link_url' => PublicWeb::URL_LIMIT,
                 'mime_types' => config('inner-threads.attachments.allowed_mime_types') ?? [],
@@ -64,11 +63,21 @@ final class DirectoryController
 
     public function people(Request $request): JsonResponse
     {
-        $data = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+        $data = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'include_groups' => ['sometimes', 'boolean'],
+        ]);
         $context = Context::fromRequest($request);
         $limit = max(1, min(50, (int) config('inner-threads.search.results_limit')));
+        $query = (string) ($data['q'] ?? '');
+        $people = $this->directory->search($context, $query, $limit);
+        $result = ['people' => $this->preferences->withPhotos($context, $people)];
+        if (! empty($data['include_groups'])) {
+            $result['groups'] = MessageRules::enabled('groups')
+                ? $this->findGroups($context, $query, $limit) : [];
+        }
 
-        return response()->json(['people' => $this->directory->search($context, (string) ($data['q'] ?? ''), $limit)]);
+        return response()->json($result);
     }
 
     public function search(Request $request): JsonResponse
@@ -78,7 +87,7 @@ final class DirectoryController
         $context = Context::fromRequest($request);
         $limit = max(1, min(50, (int) config('inner-threads.search.results_limit')));
         $scan = max(1, min(2000, (int) config('inner-threads.search.message_scan_limit')));
-        $people = $this->directory->search($context, $data['q'], $limit);
+        $people = $this->preferences->withPhotos($context, $this->directory->search($context, $data['q'], $limit));
         if (! MessageRules::enabled('message_search')) {
             return response()->json(['people' => $people, 'groups' => [], 'messages' => [], 'message_scan_truncated' => false]);
         }
@@ -114,11 +123,19 @@ final class DirectoryController
 
         return response()->json([
             'people' => $people,
-            'groups' => $chats->where('type', 'group')->orderByDesc('last_message_id')
-                ->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", ['%'.strtr($needle, ['!' => '!!', '%' => '!%', '_' => '!_']).'%'])
-                ->limit($limit)->get(['id', 'title']),
+            'groups' => $this->findGroups($context, $data['q'], $limit),
             'messages' => $results,
             'message_scan_truncated' => $messages->count() > $scan,
         ]);
+    }
+
+    private function findGroups(Context $context, string $query, int $limit): Collection
+    {
+        $needle = strtr(mb_strtolower($query), ['!' => '!!', '%' => '!%', '_' => '!_']);
+
+        return $this->access->inbox($context, $query === '' ? false : null)
+            ->where('type', 'group')
+            ->when($query !== '', fn ($groups) => $groups->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", ['%'.$needle.'%']))
+            ->orderByDesc('last_message_id')->orderByDesc('id')->limit($limit)->get(['id', 'title']);
     }
 }

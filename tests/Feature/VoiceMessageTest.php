@@ -54,6 +54,11 @@ final class VoiceMessageTest extends TestCase
         $this->get($playback, ['Range' => 'bytes=-4'])->assertStatus(206)->assertStreamedContent(substr($audio, -4));
         $this->get($playback, ['Range' => 'bytes=9999-'])->assertStatus(416)->assertHeader('Content-Range', 'bytes */'.strlen($audio));
         $this->get($download)->assertOk()->assertDownload('voice.ogg')->assertStreamedContent($audio);
+        $this->putJson($messages.'/'.$id.'/star', ['starred' => true])->assertOk();
+        $this->getJson(self::API.'/starred-messages')->assertOk()
+            ->assertJsonPath('messages.0.message.attachments.0.audio_url', $playback)
+            ->assertJsonPath('messages.0.message.attachments.0.audio_waveform', [0, 20, 100])
+            ->assertJsonPath('messages.0.message.is_mine', false);
 
         config(['inner-threads.features.voice_messages' => false]);
         $this->get($playback)->assertOk();

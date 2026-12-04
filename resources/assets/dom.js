@@ -1,4 +1,4 @@
-import { safeHttpUrl } from './client.js';
+import { attachmentUrl, safeHttpUrl } from './client.js';
 import { voiceTime } from './voice.js';
 
 let nextPanel = 0;
@@ -32,9 +32,6 @@ const iconShapes = {
     down: [
         ['path', { d: 'M12 5v14' }],
         ['path', { d: 'm19 12-7 7-7-7' }],
-    ],
-    arrowUpRight: [
-        ['path', { d: 'M7 7h10v10M7 17 17 7' }],
     ],
     download: [
         ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
@@ -105,6 +102,10 @@ const iconShapes = {
         ['path', { d: 'M21 8h-3a2 2 0 0 1-2-2V3' }],
         ['path', { d: 'M3 16h3a2 2 0 0 1 2 2v3' }],
         ['path', { d: 'M16 21v-3a2 2 0 0 1 2-2h3' }],
+    ],
+    user: [
+        ['circle', { cx: '12', cy: '8', r: '4' }],
+        ['path', { d: 'M4 21a8 8 0 0 1 16 0' }],
     ],
     people: [
         ['path', { d: 'M2 21a8 8 0 0 1 13.292-6' }],
@@ -272,7 +273,7 @@ export function avatar(name, url, options = {}) {
         return node;
     }
 
-    const imageUrl = safeHttpUrl(url, document.baseURI);
+    const imageUrl = url instanceof URL && url.protocol === 'blob:' ? url.href : safeHttpUrl(url, document.baseURI);
     if (imageUrl) {
         const image = element('img', '');
         image.alt = '';
@@ -396,7 +397,6 @@ export function scaffold(root, t, label, showWatermark) {
     const close = iconButton(t('close'), 'close');
     const browserNotifications = iconButton(t('browser_notifications'), 'bell', null, 'inner-threads-notification');
     browserNotifications.hidden = true;
-    browserNotifications.setAttribute('aria-pressed', 'false');
     const expand = iconButton(t('expand'), 'expand');
     expand.setAttribute('aria-pressed', 'false');
     expand.classList.add('inner-threads-expand');
@@ -437,13 +437,13 @@ export function scaffold(root, t, label, showWatermark) {
         ),
         inbox,
     );
+    sidebar.tabIndex = -1;
     sidebar.setAttribute('aria-label', t('conversations'));
 
     const placeholderButton = button(t('start_conversation'), 'inner-threads-button inner-threads-primary');
     const blank = element('div', 'inner-threads-blank',
         element('div', 'inner-threads-empty-icon', icon('chat')),
         element('h3', '', t('choose_thread')),
-        element('p', '', t('choose_thread_hint')),
         placeholderButton,
     );
     const back = iconButton(t('back'), 'back', null, 'inner-threads-back');
@@ -493,7 +493,7 @@ export function scaffold(root, t, label, showWatermark) {
     file.hidden = true;
     const send = iconButton(t('send'), 'send', null, 'inner-threads-primary inner-threads-send');
     send.type = 'submit';
-    const record = iconButton(t('record_voice'), 'mic', null, 'inner-threads-primary inner-threads-record');
+    const record = iconButton(t('record_voice'), 'mic', null, 'inner-threads-record');
     const voiceCancel = iconButton(t('discard_voice'), 'trash', null, 'inner-threads-danger');
     const voicePause = iconButton(t('pause_recording'), 'pause');
     const voiceStop = iconButton(t('stop_voice'), 'stop');
@@ -550,7 +550,7 @@ export function scaffold(root, t, label, showWatermark) {
     root.replaceChildren(launcher, panel);
 
     return {
-        launcher, badge, close, browserNotifications, expand, inboxOptions, search, all, unread, groups, archived, inbox, placeholderButton,
+        launcher, badge, close, browserNotifications, expand, inboxOptions, search, all, unread, groups, archived, sidebar, inbox, placeholderButton,
         blank, back, peer, stream, timeline, latest, older, newer, historyLoading, draftMeta, draftFiles, draftLink, draftLinkContent, dismissLink,
         draft, attach, file, emoji, emojis, send, form, thread,
         record, voiceCancel, voicePause, voiceStop, voiceLive, voiceClock, voiceLabel, voiceWaveform, voicePreview, voiceAudio: voicePreview.audio,
@@ -775,6 +775,7 @@ function voicePlayer(t, label, { draft = false } = {}) {
     let pendingSeekRatio = null;
     let buffering = false;
     let failed = false;
+    let progressFrame = null;
     const mediaDuration = () => Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
 
     function updateProgress() {
@@ -788,15 +789,39 @@ function voicePlayer(t, label, { draft = false } = {}) {
         }
         const current = end ? Math.min(audio.currentTime, end) : audio.currentTime;
         const ratio = end ? current / end : 0;
-        seek.disabled = end <= 0;
-        seek.max = String(end || 1);
-        seek.value = String(current);
+        const disabled = end <= 0;
+        const maximum = String(end || 1);
+        if (seek.disabled !== disabled) seek.disabled = disabled;
+        if (seek.max !== maximum) seek.max = maximum;
+        if (seek.valueAsNumber !== current) seek.valueAsNumber = current;
         const elapsed = voiceTime(current);
         const total = voiceTime(end);
-        seek.setAttribute('aria-valuetext', t('voice_position').replace(':elapsed', elapsed).replace(':duration', total));
+        const position = t('voice_position').replace(':elapsed', elapsed).replace(':duration', total);
+        if (seek.getAttribute('aria-valuetext') !== position) seek.setAttribute('aria-valuetext', position);
         const text = audio.ended || current === 0 ? total : elapsed;
         if (time.textContent !== text) time.textContent = text;
         waveform.progress(ratio);
+    }
+
+    function stopProgress() {
+        if (progressFrame === null) return;
+        cancelAnimationFrame(progressFrame);
+        progressFrame = null;
+    }
+
+    function syncProgress() {
+        updateProgress();
+        if (node.isConnected && !audio.paused && !audio.ended && !audio.seeking && !buffering && !failed && audio.readyState >= 2) {
+            progressFrame ??= requestAnimationFrame(advanceProgress);
+        } else {
+            stopProgress();
+        }
+    }
+
+    function advanceProgress() {
+        progressFrame = null;
+        if (node.isConnected) syncProgress();
+        else audio.pause();
     }
 
     function updateToggle() {
@@ -824,6 +849,7 @@ function voicePlayer(t, label, { draft = false } = {}) {
         void audio.play().catch(error => {
             if (error.name === 'AbortError' || audio.src !== source || !node.dataset.source) return;
             failed = true;
+            syncProgress();
             updateToggle();
         });
         updateToggle();
@@ -832,16 +858,21 @@ function voicePlayer(t, label, { draft = false } = {}) {
         const target = seek.valueAsNumber;
         pendingSeekRatio = !mediaDuration() && hint ? target / hint : null;
         audio.currentTime = target;
-        updateProgress();
+        syncProgress();
     });
-    for (const event of ['timeupdate', 'durationchange', 'loadedmetadata', 'ended']) {
-        audio.addEventListener(event, updateProgress);
+    audio.addEventListener('timeupdate', () => {
+        if (progressFrame === null) syncProgress();
+    });
+    for (const event of ['durationchange', 'loadedmetadata']) {
+        audio.addEventListener(event, syncProgress);
     }
-    for (const event of ['play', 'pause', 'playing', 'waiting', 'seeking', 'seeked', 'ended', 'error']) {
+    for (const event of ['play', 'pause', 'playing', 'waiting', 'seeking', 'seeked', 'ended', 'error', 'emptied']) {
         audio.addEventListener(event, () => {
             if (event === 'error') failed = Boolean(node.dataset.source);
-            if (['waiting', 'seeking'].includes(event)) buffering = audio.readyState < 3;
+            if (event === 'waiting') buffering = true;
+            if (event === 'seeking') buffering = audio.readyState < 3;
             if (['playing', 'seeked', 'ended'].includes(event)) buffering = false;
+            syncProgress();
             updateToggle();
         });
     }
@@ -850,6 +881,7 @@ function voicePlayer(t, label, { draft = false } = {}) {
     return {
         node, audio, time,
         setSource(source, durationMs = 0, peaks = []) {
+            stopProgress();
             node.dataset.source = source ?? '';
             hint = Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : 0;
             pendingSeekRatio = null;
@@ -872,7 +904,7 @@ function renderAttachments(message, { t, client, action }) {
     const documents = [];
     let voiceClock = null;
     for (const file of message.attachments) {
-        const voice = safeHttpUrl(file.audio_url, client.base, true);
+        const voice = attachmentUrl(file, 'audio_url', client.base);
         if (voice) {
             const player = voicePlayer(t, t('voice_message'));
             player.setSource(voice, file.audio_duration_ms, file.audio_waveform);
@@ -880,9 +912,9 @@ function renderAttachments(message, { t, client, action }) {
             documents.push(player.node);
             continue;
         }
-        const target = safeHttpUrl(file.download_url, client.base, true);
+        const target = attachmentUrl(file, 'download_url', client.base);
         if (!target) continue;
-        const preview = safeHttpUrl(file.preview_url, client.base, true);
+        const preview = attachmentUrl(file, 'preview_url', client.base);
         if (preview) {
             mediaFiles.push({ file, target, preview });
         } else {
@@ -928,45 +960,39 @@ export function canDeleteForEveryone(message) {
     return message.can_delete_for_all && (!message.delete_for_all_until || Date.now() <= Date.parse(message.delete_for_all_until));
 }
 
-function renderReactions(message, previous, action) {
+function renderReactions(message, previous, action, t) {
     const reactions = element('div', 'inner-threads-reactions');
     if (!message.reactions.length) return reactions;
 
-    const previousCounts = previous && !matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? new Map(previous.map(({ emoji, count }) => [emoji, count])) : null;
+    const total = message.reactions.reduce((sum, reaction) => sum + reaction.count, 0);
+    const visible = [...message.reactions].sort((a, b) => b.count - a.count).slice(0, 2);
+    const number = element('span', '', String(total));
+    const counter = element('span', 'inner-threads-reaction-count', number);
+    counter.dir = 'ltr';
+    const summary = button('', 'inner-threads-reaction', () => action('reaction-details', message, summary));
+    summary.setAttribute('aria-label', t('view_reactions') + ' · ' + t(total === 1 ? 'one_reaction' : 'reaction_total').replace(':count', total));
+    summary.setAttribute('aria-expanded', 'false');
+    summary.append(...visible.map(({ emoji }) => element('span', 'inner-threads-reaction-emoji', emoji)), counter);
+    reactions.append(summary);
+
+    if (!previous || !summary.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return reactions;
+    const before = previous.reduce((sum, reaction) => sum + reaction.count, 0);
     const timing = { duration: 170, easing: 'cubic-bezier(.22, .8, .3, 1)' };
-
-    for (const { emoji, count, mine } of message.reactions) {
-        const number = element('span', '', String(count));
-        const counter = element('span', 'inner-threads-reaction-count', number);
-        const toggle = action
-            ? button('', 'inner-threads-reaction', () => action('react', message, mine ? null : emoji))
-            : element('span', 'inner-threads-reaction');
-        if (action) {
-            toggle.setAttribute('aria-label', emoji + ' ' + count);
-            toggle.setAttribute('aria-pressed', String(mine));
-        }
-        toggle.append(emoji + ' ', counter);
-        reactions.append(toggle);
-
-        if (!previousCounts || !toggle.animate) continue;
-        const before = previousCounts.get(emoji);
-        if (before === undefined) {
-            toggle.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], timing);
-        } else if (before !== count) {
-            const outgoing = element('span', '', String(before));
-            outgoing.setAttribute('aria-hidden', 'true');
-            counter.append(outgoing);
-            number.animate([{ transform: 'translateY(-100%)' }, { transform: 'none' }], timing);
-            const animation = outgoing.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], timing);
-            const remove = () => outgoing.remove();
-            void animation.finished.then(remove, remove);
-        }
+    if (!before) {
+        summary.animate([{ opacity: 0, transform: 'translateY(-5px)' }, { opacity: 1, transform: 'none' }], timing);
+    } else if (before !== total) {
+        const outgoing = element('span', '', String(before));
+        outgoing.setAttribute('aria-hidden', 'true');
+        counter.append(outgoing);
+        number.animate([{ transform: 'translateY(-100%)' }, { transform: 'none' }], timing);
+        const animation = outgoing.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], timing);
+        const remove = () => outgoing.remove();
+        void animation.finished.then(remove, remove);
     }
     return reactions;
 }
 
-function renderBubble(message, { t, config, client, locale, timeZone, senderColor, members, action, openContact }, shared = false) {
+function renderBubble(message, { t, config, client, locale, timeZone, senderColor, members, action, openContact, saved }) {
     const timestamp = element('time', '', timeLabel(message.created_at, locale, { timeStyle: 'short', timeZone }));
     timestamp.dateTime = message.created_at;
     timestamp.title = timeLabel(message.created_at, locale, { dateStyle: 'medium', timeStyle: 'short', timeZone });
@@ -976,17 +1002,22 @@ function renderBubble(message, { t, config, client, locale, timeZone, senderColo
     if (receipts) {
         const status = receipts.recipients > 0 && receipts.read === receipts.recipients
             ? 'read' : receipts.recipients > 0 && receipts.delivered === receipts.recipients ? 'delivered' : 'sent';
-        delivery = shared ? element('span', 'inner-threads-delivery')
+        delivery = saved ? element('span', 'inner-threads-delivery')
             : button('', 'inner-threads-delivery', () => action('info', message));
         delivery.append(receiptIcon(status), element('span', 'inner-threads-sr-only', t(status)));
         delivery.dataset.status = status;
-        if (!shared) delivery.setAttribute('aria-label', t('message_info') + ' · ' + t(status));
+        if (!saved) delivery.setAttribute('aria-label', t('message_info') + ' · ' + t(status));
         delivery.title = receipts.recipients > 1 ? t('read') + ' ' + receipts.read + '/' + receipts.recipients : t(status);
     }
-    const starred = message.starred && !shared
+    const starred = message.starred
         ? iconButton(t('unstar_shortcut'), 'star', () => action('star', message, starred), 'inner-threads-starred-marker')
         : null;
-    const meta = element('div', 'inner-threads-message-meta', timestamp,
+    const jumpTime = saved ? button('', 'inner-threads-jump-time', () => action('jump', message)) : null;
+    if (jumpTime) {
+        jumpTime.setAttribute('aria-label', t('show_shared_message') + ' · ' + timestamp.title);
+        jumpTime.append(timestamp);
+    }
+    const meta = element('div', 'inner-threads-message-meta', jumpTime ?? timestamp,
         message.edited_at && !message.deleted_at ? element('span', '', t('edited')) : null, delivery, starred);
     const bubble = element('div', 'inner-threads-bubble');
     if (senderColor && !message.is_mine) {
@@ -1030,33 +1061,20 @@ function renderBubble(message, { t, config, client, locale, timeZone, senderColo
     return { bubble, timestamp };
 }
 
-export function renderSharedMessage(message, options) {
-    const { t, locale, timeZone, action } = options;
-    const { bubble } = renderBubble(message, options, true);
-    const date = element('time', 'inner-threads-subtle', timeLabel(message.created_at, locale, { dateStyle: 'medium', timeZone }));
-    date.dateTime = message.created_at;
-    const name = element('strong', '', message.is_mine ? t('you') : message.sender_name);
-    name.dir = 'auto';
-    const jump = iconButton(t('show_shared_message'), 'arrowUpRight', () => action('jump', message), 'inner-threads-shared-jump');
-    jump.title = t('show_shared_message');
-    const header = element('header', 'inner-threads-shared-header',
-        avatar(message.sender_name, message.sender_avatar_url, { small: true }),
-        element('div', 'inner-threads-shared-label', name, date), jump);
-    const card = element('article', 'inner-threads-message inner-threads-shared-message',
-        header, element('div', '', bubble, renderReactions(message, null, null)));
-    card.dataset.messageId = String(message.id);
-    card.dataset.mine = String(message.is_mine);
-    return card;
-}
-
 export function renderMessage(message, options) {
-    const { t, config, action, popover, previousReactions = null } = options;
+    const { t, config, action, popover, saved, previousReactions = null } = options;
     const row = element('article', 'inner-threads-message');
     row.dataset.messageId = String(message.id);
     row.dataset.mine = String(message.is_mine);
     const receipts = message.receipts;
     const { bubble, timestamp } = renderBubble(message, options);
-    const reactions = renderReactions(message, previousReactions, action);
+    const reactions = renderReactions(message, previousReactions, action, t);
+    const wrap = element('div', 'inner-threads-bubble-wrap', bubble);
+    const content = element('div', 'inner-threads-message-content', wrap, reactions);
+    if (saved || message.local_only) {
+        row.append(content);
+        return row;
+    }
 
     const actions = element('div', 'inner-threads-message-actions');
     const toolbarLabel = t('action_menu');
@@ -1113,7 +1131,7 @@ export function renderMessage(message, options) {
     checkbox.hidden = true;
     const preview = message.text || (message.attachments[0]?.audio_url ? t('voice_message') : message.attachments[0]?.name);
     checkbox.setAttribute('aria-label', [t('select_message'), message.sender_name, preview?.slice(0, 100), timestamp.title].filter(Boolean).join(' · '));
-    row.append(checkbox, element('div', 'inner-threads-message-content',
-        element('div', 'inner-threads-bubble-wrap', bubble, actions), reactions));
+    wrap.append(actions);
+    row.append(checkbox, content);
     return row;
 }

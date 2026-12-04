@@ -21,6 +21,13 @@ export function safeHttpUrl(value, base, sameOrigin = false) {
     }
 }
 
+export function attachmentUrl(file, key, base) {
+    const value = file[key];
+    // A File instance and its object URL are created in this browser, never read from JSON.
+    if (file.localFile instanceof Blob && typeof value === 'string' && value.startsWith('blob:')) return value;
+    return safeHttpUrl(value, base, true);
+}
+
 export function createInnerThreadsClient(api, {
     base = globalThis.document?.baseURI,
     credentials = 'same-origin',

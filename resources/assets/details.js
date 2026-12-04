@@ -1,6 +1,6 @@
-import { safeHttpUrl } from './client.js';
-import { attachmentDownload, avatar, button, element, fileMetadata, groupNameField, icon, iconButton, messageLinks, receiptIcon, renderSharedMessage, timeLabel } from './dom.js';
-import { confirmAction, drawer, isDrawerContent, perform, showPicker } from './dialogs.js';
+import { attachmentUrl, safeHttpUrl } from './client.js';
+import { attachmentDownload, avatar, button, element, fileMetadata, groupNameField, icon, iconButton, messageLinks, receiptIcon, timeLabel } from './dom.js';
+import { confirmAction, drawer, isDrawerContent, perform, showMemberPicker } from './dialogs.js';
 
 let nextShare = 0;
 const dateTime = (value, widget) => timeLabel(value, widget.locale, {
@@ -14,14 +14,81 @@ function personRow(person, caption) {
 }
 
 function downloadLink(file, base, text) {
-    const url = safeHttpUrl(file.download_url, base, true);
+    const url = attachmentUrl(file, 'download_url', base);
     return url ? attachmentDownload(file, url, 'inner-threads-download', text, text) : null;
+}
+
+export function showReactionDetails(widget, message, anchor, update = null) {
+    const { t } = widget;
+    const caption = count => t(count === 1 ? 'one_reaction' : 'reaction_total').replace(':count', count);
+    const title = element('p', 'inner-threads-reaction-title', t('view_reactions'));
+    const filters = element('div', 'inner-threads-reaction-filters');
+    const list = element('div', 'inner-threads-reaction-people');
+    const status = element('p', 'inner-threads-detail-empty', t('loading'));
+    status.setAttribute('role', 'status');
+    const content = element('section', 'inner-threads-reaction-details', title, filters, list, status);
+    widget.openFlyout(anchor, content, 'reaction-details');
+    if (widget.flyout?.anchor !== anchor) return;
+
+    const flyout = widget.flyout;
+    const active = () => widget.flyout === flyout;
+    const removal = async control => {
+        control.disabled = true;
+        try {
+            const next = await widget.changeReaction(message, null);
+            if (active()) widget.closeFlyout(true);
+            update?.(next);
+        } catch (error) {
+            if (active()) {
+                control.disabled = false;
+                widget.fail(error);
+            }
+        }
+    };
+    void widget.client.get('conversations/' + message.conversation_id + '/messages/' + message.id + '/reactions').then(({ reactions }) => {
+        if (!active()) return;
+        title.textContent = caption(reactions.length);
+        status.hidden = reactions.length > 0;
+        status.textContent = t('no_reactions');
+        const counts = new Map();
+        for (const { emoji } of reactions) counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+        const tabs = new Map();
+        const render = emoji => {
+            for (const [key, control] of tabs) control.setAttribute('aria-pressed', String(emoji === key));
+            list.replaceChildren(...reactions.filter(item => emoji === null || item.emoji === emoji).map(person => {
+                const name = person.is_me ? t('you') : person.name;
+                const row = person.is_me
+                    ? button('', 'inner-threads-reaction-person', () => void removal(row))
+                    : element('div', 'inner-threads-reaction-person');
+                row.append(avatar(name, person.avatar_url, { small: true }),
+                    element('span', 'inner-threads-reaction-person-name', name,
+                        person.is_me ? element('small', 'inner-threads-subtle', t('remove_reaction')) : null),
+                    element('span', 'inner-threads-reaction-person-emoji', person.emoji));
+                return row;
+            }));
+            if (active()) widget.positionFlyout();
+        };
+        if (reactions.length) {
+            for (const [emoji, count] of [[null, reactions.length], ...[...counts].sort((a, b) => b[1] - a[1])]) {
+                const tab = button((emoji ?? t('all')) + ' ' + count, 'inner-threads-filter', () => render(emoji));
+                tabs.set(emoji, tab);
+                filters.append(tab);
+            }
+        }
+        render(null);
+        if (document.activeElement === anchor) tabs.get(null)?.focus({ preventScroll: true });
+    }).catch(error => {
+        if (active()) {
+            status.textContent = t('retry');
+            widget.fail(error);
+        }
+    });
 }
 
 export function showAttachment(widget, file, back = null, files = [file]) {
     const entries = files.map(attachment => ({
         ...attachment,
-        source: safeHttpUrl(attachment.preview_url, widget.client.base, true),
+        source: attachmentUrl(attachment, 'preview_url', widget.client.base),
         kind: attachment.preview_url ? (attachment.preview_type ?? 'image') : 'file',
     }));
     showAttachmentViewer(widget, entries, files.indexOf(file), back);
@@ -227,12 +294,22 @@ function contactControls(widget, conversation) {
     return section;
 }
 
+function confirmMemberAction(widget, anchor, { kind, prompt, label }, callback) {
+    const confirm = button(label, 'inner-threads-action inner-threads-action-danger', () => {
+        widget.closeFlyout(true);
+        void perform(widget, anchor, callback);
+    });
+    confirm.setAttribute('aria-description', prompt);
+    const popover = element('div', 'inner-threads-member-confirm', element('p', '', prompt), confirm);
+    widget.openFlyout(anchor, popover, kind);
+}
+
 function groupMembers(widget, chat, returnTo) {
     const { t, client } = widget;
     const path = 'conversations/' + chat.id + '/members';
     const owner = chat.role === 'owner';
     const add = chat.can_manage ? iconButton(t('add_members'), 'people',
-        () => showPicker(widget, widget.selected?.id === chat.id ? widget.selected : chat, { onReturn: returnTo }), 'inner-threads-member-control') : null;
+        () => showMemberPicker(widget, widget.selected?.id === chat.id ? widget.selected : chat, { onReturn: returnTo }), 'inner-threads-member-control') : null;
     const list = element('div', 'inner-threads-group-member-list');
     const count = element('h4');
     const section = element('section', 'inner-threads-group-members',
@@ -277,24 +354,29 @@ function groupMembers(widget, chat, returnTo) {
                     });
                 });
                 const transfer = button(t('transfer'), 'inner-threads-action', () =>
-                    confirmAction(widget, 'transfer_check', 'transfer', async () => {
+                    confirmMemberAction(widget, more, {
+                        kind: 'member-transfer',
+                        prompt: t('transfer_check').replace(':name', () => member.name),
+                        label: t('confirm_transfer'),
+                    }, async () => {
                         const { conversation } = await client.write('PATCH', path, { user_id: member.id, role: 'owner' });
                         widget.applyConversation(conversation);
+                        if (isDrawerContent(widget, list)) returnTo(conversation);
                         await widget.loadInbox();
-                    }, returnTo));
+                    }));
                 menu.append(promote, transfer);
                 actions.append(more);
             }
             if (owner || member.role !== 'admin') {
-                const prompt = element('p', '', t('remove_member_prompt').replace(':name', () => member.name));
-                const confirm = button(t('confirm_remove_member'), 'inner-threads-action inner-threads-action-danger');
-                const popover = element('div', 'inner-threads-member-confirm', prompt, confirm);
-                const remove = iconButton(t('remove') + ' ' + member.name, 'trash',
-                    () => widget.openFlyout(remove, popover, 'member-remove'), 'inner-threads-member-control inner-threads-member-remove');
+                const remove = iconButton(t('remove') + ' ' + member.name, 'trash', null,
+                    'inner-threads-member-control inner-threads-member-remove');
                 remove.setAttribute('aria-expanded', 'false');
-                confirm.addEventListener('click', () => {
-                    widget.closeFlyout(true);
-                    void perform(widget, remove, async () => {
+                remove.addEventListener('click', () =>
+                    confirmMemberAction(widget, remove, {
+                        kind: 'member-remove',
+                        prompt: t('remove_member_prompt').replace(':name', () => member.name),
+                        label: t('confirm_remove_member'),
+                    }, async () => {
                         await client.write('DELETE', path, { user_id: member.id });
                         const current = widget.selected?.id === chat.id ? widget.selected : chat;
                         const members = current.members.filter(person => person.id !== member.id);
@@ -308,8 +390,7 @@ function groupMembers(widget, chat, returnTo) {
                             }
                         }
                         await widget.loadInbox();
-                    });
-                });
+                    }));
                 actions.append(remove);
             }
         }
@@ -386,7 +467,7 @@ function renderContactDetails(widget, conversation, body, signal, { member, back
     const tablist = element('div', 'inner-threads-detail-tabs');
     tablist.setAttribute('role', 'tablist');
     tablist.setAttribute('aria-label', t('shared_items'));
-    const rows = element('div', 'inner-threads-detail-list inner-threads-shared-list');
+    const rows = element('div', 'inner-threads-detail-list inner-threads-saved-list');
     const statusText = element('span');
     const spinner = element('span', 'inner-threads-history-spinner');
     spinner.setAttribute('aria-hidden', 'true');
@@ -448,16 +529,19 @@ function renderContactDetails(widget, conversation, body, signal, { member, back
 
     function cardFor(message) {
         if (!cards.has(message.id)) {
-            cards.set(message.id, renderSharedMessage(message, {
-                t, client, config: widget.config, locale: widget.locale, timeZone: widget.dates.timeZone,
-                members: conversation.members ?? [],
-                action(kind, entry, file) {
-                    if (kind === 'jump') {
-                        void widget.jumpToMessage(conversation.id, entry.id);
-                    } else if (kind === 'preview') {
-                        const history = { cursor, results, scrollTop: body.scrollTop, messageId: entry.id, attachmentId: file.id };
-                        showAttachment(widget, file, () => returnTo(widget.selected, history), entry.attachments);
+            cards.set(message.id, widget.renderSavedMessage(message, conversation, {
+                preview(entry, file) {
+                    const history = { cursor, results, scrollTop: body.scrollTop, messageId: entry.id, attachmentId: file.id };
+                    showAttachment(widget, file, () => returnTo(widget.selected, history), entry.attachments);
+                },
+                update(entry) {
+                    if (signal.aborted) return;
+                    for (const items of Object.values(results)) {
+                        if (items.has(entry.id)) items.set(entry.id, entry);
                     }
+                    const current = cards.get(entry.id);
+                    cards.delete(entry.id);
+                    current?.replaceWith(cardFor(entry));
                 },
             }));
         }
@@ -581,9 +665,9 @@ export function showMessageInfo(widget, message) {
     void load();
 }
 
-export function showStarred(widget) {
+export function showStarred(widget, restore = null) {
     const { t } = widget;
-    const list = element('div', 'inner-threads-detail-list');
+    const list = element('div', 'inner-threads-detail-list inner-threads-saved-list');
     const status = element('p', 'inner-threads-detail-empty', t('loading'));
     status.setAttribute('role', 'status');
     const more = button(t('load_more_starred'), 'inner-threads-button inner-threads-more-shared');
@@ -591,31 +675,58 @@ export function showStarred(widget) {
     const body = element('div', 'inner-threads-dialog-body', list, status, more);
     const parent = drawer(widget, t('starred_messages'), body);
     const controller = new AbortController();
+    const { signal } = controller;
     parent.addEventListener('close', () => controller.abort(), { once: true });
+    body.addEventListener('scroll', () => {
+        if (widget.flyout && body.contains(widget.flyout.anchor)) widget.closeFlyout();
+    }, { capture: true, signal });
 
-    let before = null;
+    let before = restore?.before ?? null;
+    const entries = restore?.entries ?? new Map();
+    const conversations = restore?.conversations ?? {};
+    const statusFor = () => {
+        more.hidden = !before;
+        status.hidden = entries.size > 0;
+        status.textContent = t('no_starred_messages');
+    };
+    function cardFor(message) {
+        return widget.renderSavedMessage(message, conversations[message.conversation_id], {
+            jump: id => void widget.openChat(message.conversation_id, id),
+            preview(entry, file) {
+                const history = { entries, conversations, before, scrollTop: body.scrollTop, messageId: entry.id, attachmentId: file.id };
+                showAttachment(widget, file, () => showStarred(widget, history), entry.attachments);
+            },
+            update(entry) {
+                if (signal.aborted) return;
+                const card = list.querySelector('[data-message-id="' + CSS.escape(String(entry.id)) + '"]');
+                if (entry.starred) {
+                    entries.set(entry.id, entry);
+                    card?.replaceWith(cardFor(entry));
+                } else {
+                    const focus = card?.contains(document.activeElement);
+                    const next = card?.nextElementSibling ?? card?.previousElementSibling;
+                    entries.delete(entry.id);
+                    card?.remove();
+                    if (focus) (next?.querySelector('.inner-threads-jump-time') ?? parent.querySelector('button'))?.focus({ preventScroll: true });
+                }
+                statusFor();
+            },
+        });
+    }
     async function load() {
         more.disabled = true;
         try {
-            const data = await widget.client.get('starred-messages', { before }, controller.signal);
-            if (controller.signal.aborted || !body.isConnected) return;
-            for (const message of data.messages) {
-                const row = button('', 'inner-threads-starred-row', () => {
-                    void widget.openChat(message.conversation_id, message.id);
-                });
-                const byline = [...new Set([message.sender_name, message.conversation_title].filter(Boolean))].join(' · ');
-                const time = element('time', 'inner-threads-subtle', dateTime(message.created_at, widget));
-                time.dateTime = message.created_at;
-                row.append(icon('star'), element('span', 'inner-threads-shared-label',
-                    element('strong', '', byline), element('span', '', message.text), time));
-                list.append(row);
+            const data = await widget.client.get('starred-messages', { before }, signal);
+            if (signal.aborted || !body.isConnected) return;
+            Object.assign(conversations, data.conversations);
+            for (const { message } of data.messages) {
+                entries.set(message.id, message);
+                list.append(cardFor(message));
             }
             before = data.next_before;
-            more.hidden = !before;
-            status.hidden = list.childElementCount > 0;
-            status.textContent = t('no_starred_messages');
+            statusFor();
         } catch (error) {
-            if (controller.signal.aborted) return;
+            if (signal.aborted) return;
             status.hidden = true;
             more.textContent = t('retry');
             more.hidden = false;
@@ -628,6 +739,14 @@ export function showStarred(widget) {
     more.addEventListener('click', () => {
         more.textContent = t('load_more_starred');
         void load();
-    });
-    void load();
+    }, { signal });
+    if (restore) {
+        list.append(...Array.from(entries.values(), cardFor));
+        statusFor();
+        body.scrollTop = restore.scrollTop;
+        list.querySelector('[data-message-id="' + CSS.escape(String(restore.messageId)) + '"] [data-attachment-id="'
+            + CSS.escape(String(restore.attachmentId)) + '"]')?.focus({ preventScroll: true });
+    } else {
+        void load();
+    }
 }

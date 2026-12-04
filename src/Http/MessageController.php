@@ -88,7 +88,7 @@ final class MessageController
         $page = $messages->take($limit);
 
         return response()->json([
-            'messages' => $this->view->starred($context, $page),
+            ...$this->view->starred($context, $page),
             'next_before' => $messages->count() > $limit ? $page->last()->id : null,
         ]);
     }
@@ -127,6 +127,7 @@ final class MessageController
             'client_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer', 'min:1'],
             'link_preview_url' => ['nullable', 'string', 'max:'.PublicWeb::URL_LIMIT],
+            'split_attachments' => ['sometimes', 'boolean'],
             'attachment_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:'.$maxFiles],
             'attachments' => ['nullable', 'array', 'max:'.$maxFiles],
             'attachments.*' => $attachmentRules,
@@ -147,9 +148,13 @@ final class MessageController
         if (isset($data['voice_message'])) {
             MessageRules::requireFeature('voice_messages');
         }
-        [$conversation, $own, $message, $created] = $this->commands->send($context, $conversationId, $data);
+        [$conversation, $own, , $created, $messages] = $this->commands->send($context, $conversationId, $data);
+        $rendered = $this->view->render($context, $conversation, $own, new Collection($messages));
 
-        return response()->json(['message' => $this->view->render($context, $conversation, $own, new Collection([$message]))[0]], $created ? 201 : 200);
+        return response()->json([
+            'message' => $rendered[0],
+            ...(! empty($data['split_attachments']) ? ['messages' => $rendered] : []),
+        ], $created ? 201 : 200);
     }
 
     public function edit(Request $request, int $conversationId, int $messageId): JsonResponse
@@ -195,6 +200,17 @@ final class MessageController
         [$conversation, $own, $message] = $this->commands->react($context, $conversationId, $messageId, $data['emoji']);
 
         return response()->json(['message' => $this->view->render($context, $conversation, $own, new Collection([$message]))[0]]);
+    }
+
+    public function reactionDetails(Request $request, int $conversationId, int $messageId): JsonResponse
+    {
+        MessageRules::requireFeature('reactions');
+        $context = Context::fromRequest($request);
+        [, $own] = $this->access->get($context, $conversationId);
+        $message = $this->access->message($own, $messageId);
+        abort_unless($message->deleted_at === null, 404);
+
+        return response()->json(['reactions' => $this->view->reactionDetails($context, $message)]);
     }
 
     public function receipt(Request $request, int $conversationId): JsonResponse
