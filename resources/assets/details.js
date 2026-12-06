@@ -1,6 +1,7 @@
 import { attachmentUrl, safeHttpUrl } from './client.js';
 import { attachmentDownload, avatar, button, element, fileMetadata, groupNameField, icon, iconButton, messageLinks, receiptIcon, timeLabel } from './dom.js';
 import { confirmAction, drawer, isDrawerContent, perform, showMemberPicker } from './dialogs.js';
+import { resizePhoto } from './profile.js';
 
 let nextShare = 0;
 const dateTime = (value, widget) => timeLabel(value, widget.locale, {
@@ -172,6 +173,59 @@ function showAttachmentViewer(widget, files, active, back = null) {
     close.focus({ preventScroll: true });
 }
 
+function groupPhotoControls(widget, conversation, portrait) {
+    const { t, client } = widget;
+    const input = element('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp';
+    input.hidden = true;
+    const choose = button(t('change_group_photo'), 'inner-threads-button', () => input.click());
+    const remove = button(t('remove_group_photo'), 'inner-threads-button', () => void save(remove));
+    const controls = element('div', 'inner-threads-profile-photo-actions', choose, remove, input);
+    remove.hidden = !conversation.avatar_url;
+    const path = 'conversations/' + conversation.id + '/photo';
+    let saving = false;
+
+    async function save(control, file = null) {
+        if (saving) return;
+        saving = true;
+        const other = control === choose ? remove : choose;
+        other.disabled = true;
+        try {
+            await perform(widget, control, async () => {
+                let payload;
+                if (file) {
+                    let photo;
+                    try {
+                        photo = await resizePhoto(file, widget.config.limits.profile_photo_bytes);
+                    } catch {
+                        if (isDrawerContent(widget, controls)) widget.status(t('profile_photo_invalid'), true);
+                        return;
+                    }
+                    payload = new FormData();
+                    payload.append('photo', photo, 'group-photo.jpg');
+                }
+                const { conversation: updated } = await client.write(file ? 'POST' : 'DELETE', path, payload);
+                widget.applyConversation(updated);
+                if (isDrawerContent(widget, controls)) {
+                    portrait.firstElementChild.replaceWith(avatar(updated.avatar_url, { group: true }));
+                    remove.hidden = !updated.avatar_url;
+                }
+                await widget.refresh();
+            });
+        } finally {
+            saving = other.disabled = false;
+        }
+    }
+
+    input.addEventListener('change', () => {
+        const [file] = input.files;
+        input.value = '';
+        if (file) void save(choose, file);
+    });
+    return controls;
+}
+
 function contactSummary(widget, conversation, message = null) {
     const { t } = widget;
     const portrait = element('div', 'inner-threads-contact-portrait',
@@ -190,7 +244,7 @@ function contactSummary(widget, conversation, message = null) {
     edit.setAttribute('aria-expanded', 'false');
     editor.hidden = true;
     portrait.append(edit);
-    summary.append(editor);
+    summary.append(editor, groupPhotoControls(widget, conversation, portrait));
 
     function setEditing(editing, restoreFocus = true) {
         setValue(editing ? title.textContent : '');
@@ -242,7 +296,7 @@ function contactSummary(widget, conversation, message = null) {
                 title.textContent = updated.title;
                 setEditing(false);
             }
-            await widget.loadInbox();
+            await widget.refresh();
         });
     });
     return summary;
@@ -332,8 +386,9 @@ function groupMembers(widget, chat, returnTo) {
         const row = element('div', 'inner-threads-group-member', avatar(member.avatar_url, { small: true }),
             element('div', 'inner-threads-group-member-name', title,
                 element('span', 'inner-threads-subtle', t(member.role))), actions);
-        if (!member.is_me && member.can_contact !== false) {
-            actions.append(iconButton(t('message_member').replace(':name', () => member.name), 'chat',
+        if (member.is_me || member.can_contact !== false) {
+            const label = member.is_me ? t('message_yourself') : t('message_member').replace(':name', () => member.name);
+            actions.append(iconButton(label, 'chat',
                 () => void widget.startDirect(member.id), 'inner-threads-member-control'));
         }
         if (chat.can_manage && !member.is_me && member.role !== 'owner') {
@@ -350,7 +405,7 @@ function groupMembers(widget, chat, returnTo) {
                         const { conversation } = await client.write('PATCH', path, { user_id: member.id, role });
                         widget.applyConversation(conversation);
                         if (isDrawerContent(widget, list)) returnTo(conversation);
-                        await widget.loadInbox();
+                        await widget.refresh();
                     });
                 });
                 const transfer = button(t('transfer'), 'inner-threads-action', () =>
@@ -362,7 +417,7 @@ function groupMembers(widget, chat, returnTo) {
                         const { conversation } = await client.write('PATCH', path, { user_id: member.id, role: 'owner' });
                         widget.applyConversation(conversation);
                         if (isDrawerContent(widget, list)) returnTo(conversation);
-                        await widget.loadInbox();
+                        await widget.refresh();
                     }));
                 menu.append(promote, transfer);
                 actions.append(more);
@@ -389,7 +444,7 @@ function groupMembers(widget, chat, returnTo) {
                                 (add && !add.disabled ? add : widget.refs.drawer.querySelector('header button'))?.focus({ preventScroll: true });
                             }
                         }
-                        await widget.loadInbox();
+                        await widget.refresh();
                     }));
                 actions.append(remove);
             }
@@ -401,7 +456,7 @@ function groupMembers(widget, chat, returnTo) {
 
 function groupExit(widget, chat, returnTo) {
     if (chat.role === 'owner' || !widget.config.features.groups || !widget.config.groups.allow_member_leave) return null;
-    return button(widget.t('leave'), 'inner-threads-button inner-threads-group-exit', () =>
+    return button(widget.t('leave'), 'inner-threads-button inner-threads-danger inner-threads-group-exit', () =>
         confirmAction(widget, 'leave_check', 'leave', async () => {
             await widget.client.write('DELETE', 'conversations/' + chat.id + '/members');
             widget.forgetInboxChat(chat.id);

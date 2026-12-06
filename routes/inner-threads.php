@@ -25,6 +25,8 @@ Route::prefix(config('inner-threads.routing.prefix'))
             Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');
             Route::get('conversations/direct', [ConversationController::class, 'existingDirect'])->name('conversations.direct.show');
             Route::get('conversations/{conversationId}', [ConversationController::class, 'show'])->whereNumber('conversationId')->name('conversations.show');
+            Route::get('conversations/{conversationId}/photo/{key}', [ConversationController::class, 'showPhoto'])
+                ->whereNumber('conversationId')->whereUuid('key')->name('conversations.photo.show');
             Route::get('conversations/{conversationId}/messages', [MessageController::class, 'index'])->whereNumber('conversationId')->name('messages.index');
             Route::get('conversations/{conversationId}/messages/{messageId}', [MessageController::class, 'show'])
                 ->whereNumber(['conversationId', 'messageId'])->name('messages.show');
@@ -52,12 +54,15 @@ Route::prefix(config('inner-threads.routing.prefix'))
             Route::patch('profile', [ProfileController::class, 'update'])->name('profile.update');
             Route::post('profile/photo', [ProfileController::class, 'storePhoto'])->name('profile.photo.store');
             Route::delete('profile/photo', [ProfileController::class, 'destroyPhoto'])->name('profile.photo.destroy');
+            Route::put('conversations/delivery', [MessageController::class, 'acknowledgeDelivery'])->name('conversations.delivery');
             Route::post('conversations/direct', [ConversationController::class, 'direct'])->name('conversations.direct');
             Route::post('conversations/group', [ConversationController::class, 'group'])->name('conversations.group');
 
             Route::prefix('conversations/{conversationId}')->where(['conversationId' => '[0-9]+'])->group(function (): void {
                 Route::patch('/', [ConversationController::class, 'rename'])->name('conversations.rename');
                 Route::delete('/', [ConversationController::class, 'archive'])->name('conversations.archive');
+                Route::post('photo', [ConversationController::class, 'storePhoto'])->name('conversations.photo.store');
+                Route::delete('photo', [ConversationController::class, 'removePhoto'])->name('conversations.photo.destroy');
                 Route::post('members', [ConversationController::class, 'addMembers'])->name('members.store');
                 Route::patch('members', [ConversationController::class, 'role'])->name('members.role');
                 Route::delete('members', [ConversationController::class, 'removeMember'])->name('members.destroy');

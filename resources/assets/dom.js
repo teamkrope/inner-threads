@@ -266,10 +266,7 @@ export function avatar(url, options = {}) {
         icon(options.group ? 'group' : 'user'));
     node.setAttribute('aria-hidden', 'true');
 
-    if (options.group) {
-        node.classList.add('inner-threads-avatar-group');
-        return node;
-    }
+    if (options.group) node.classList.add('inner-threads-avatar-group');
 
     const imageUrl = url instanceof URL && url.protocol === 'blob:' ? url.href : safeHttpUrl(url, document.baseURI);
     if (imageUrl) {
@@ -602,12 +599,22 @@ export function renderLinkPreview(preview, client, { draft = false, loading = ''
     return card;
 }
 
-export function mentionPattern(names) {
+export function mentionPattern(names, flags = 'gu') {
     const escaped = [...new Set(names)].sort((a, b) => b.length - a.length).map(name => name.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'));
-    return new RegExp('(^|[\\s(])(' + escaped.join('|') + ')(?=$|[\\s.!?,;:)])', 'gu');
+    return new RegExp('(^|[\\s(])(' + escaped.join('|') + ')(?=$|[\\s.!?,;:)])', flags);
 }
 
-function appendText(target, text, mentions, openContact) {
+const groupMentionNames = label => ['@all', '@' + label.toLowerCase()];
+
+export function groupMentionPattern(label) {
+    return mentionPattern(groupMentionNames(label), 'giu');
+}
+
+export function mentionsEveryone(message, label) {
+    return message.mention_all ?? (message.mentions.length > 0 && groupMentionPattern(label).test(message.text ?? ''));
+}
+
+function appendText(target, text, mentions) {
     if (!mentions) {
         target.append(text);
         return;
@@ -615,27 +622,31 @@ function appendText(target, text, mentions, openContact) {
     let offset = 0;
     for (const match of text.matchAll(mentions.pattern)) {
         const start = match.index + match[1].length;
-        const member = mentions.people.get(match[2]);
-        const tag = openContact && member && !member.is_me
-            ? button(match[2], 'inner-threads-person-link inner-threads-mention-token', () => openContact(member))
-            : element('strong', 'inner-threads-mention-token', match[2]);
+        const mention = mentions.tags.get(match[2].toLowerCase());
+        const label = mention?.label ?? match[2];
+        const tag = mention?.open
+            ? button(label, 'inner-threads-person-link inner-threads-mention-token', mention.open)
+            : element('strong', 'inner-threads-mention-token', label);
         target.append(text.slice(offset, start), tag);
         offset = start + match[2].length;
     }
     target.append(text.slice(offset));
 }
 
-function renderText(text, client, members, openContact) {
+function renderText(text, client, members, openContact, openGroup, allLabel) {
     const target = element('p', 'inner-threads-message-text');
-    const people = new Map();
+    const tags = new Map();
     for (const member of members) {
-        const tag = '@' + member.name;
-        people.set(tag, people.has(tag) ? null : member);
+        const tag = '@' + member.name.toLowerCase();
+        tags.set(tag, tags.has(tag) || !openContact ? null : { open: () => openContact(member) });
     }
-    const mentions = people.size ? { pattern: mentionPattern(people.keys()), people } : null;
+    if (openGroup) {
+        for (const tag of groupMentionNames(allLabel)) tags.set(tag, { label: '@all', open: openGroup });
+    }
+    const mentions = tags.size ? { pattern: mentionPattern(tags.keys(), 'giu'), tags } : null;
     let offset = 0;
     for (const { url, label, start } of messageLinks(text, client.base)) {
-        appendText(target, text.slice(offset, start), mentions, openContact);
+        appendText(target, text.slice(offset, start), mentions);
         const link = element('a', '', label);
         link.href = url;
         link.target = '_blank';
@@ -643,7 +654,7 @@ function renderText(text, client, members, openContact) {
         target.append(link);
         offset = start + label.length;
     }
-    appendText(target, text.slice(offset), mentions, openContact);
+    appendText(target, text.slice(offset), mentions);
     return target;
 }
 
@@ -990,7 +1001,7 @@ function renderReactions(message, previous, action, t) {
     return reactions;
 }
 
-function renderBubble(message, { t, config, client, locale, timeZone, senderColor, members, action, openContact, saved }) {
+function renderBubble(message, { t, config, client, locale, timeZone, senderColor, members, action, openContact, openGroup, saved }) {
     const timestamp = element('time', '', timeLabel(message.created_at, locale, { timeStyle: 'short', timeZone }));
     timestamp.dateTime = message.created_at;
     timestamp.title = timeLabel(message.created_at, locale, { dateStyle: 'medium', timeStyle: 'short', timeZone });
@@ -1037,11 +1048,12 @@ function renderBubble(message, { t, config, client, locale, timeZone, senderColo
             quote.append(element('strong', '', message.reply_to.sender_name), element('span', '', message.reply_to.text));
             bubble.append(quote);
         }
+        const allLabel = t('mention_all');
         const text = message.text
-            ? renderText(message.text, client, members.filter(member => message.mentions.includes(member.id)), openContact) : null;
-        const mention = message.mentions.includes(config.user.id) ? element('span', 'inner-threads-mentioned', t('you_were_mentioned')) : null;
+            ? renderText(message.text, client, members.filter(member => message.mentions.includes(member.id)), openContact,
+                mentionsEveryone(message, allLabel) ? openGroup : null, allLabel) : null;
         const linkPreview = config.features.link_previews ? renderLinkPreview(message.link_preview, client) : null;
-        const caption = [linkPreview, text, mention].filter(Boolean);
+        const caption = [linkPreview, text].filter(Boolean);
         const { gallery, documents, voiceClock } = message.attachments.length
             ? renderAttachments(message, { t, client, action }) : { gallery: null, documents: [] };
         if (voiceClock) {
@@ -1061,6 +1073,11 @@ function renderBubble(message, { t, config, client, locale, timeZone, senderColo
 
 export function renderMessage(message, options) {
     const { t, config, action, popover, saved, previousReactions = null } = options;
+    if (message.group_event) {
+        const update = element('div', 'inner-threads-group-update', element('p', '', message.text));
+        update.dataset.messageId = String(message.id);
+        return update;
+    }
     const row = element('article', 'inner-threads-message');
     row.dataset.messageId = String(message.id);
     row.dataset.mine = String(message.is_mine);

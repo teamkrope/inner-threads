@@ -7,6 +7,7 @@ namespace TeamKrope\InnerThreads\Tests\Feature;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use TeamKrope\InnerThreads\Support\Context;
 use TeamKrope\InnerThreads\Support\EloquentDirectory;
 use TeamKrope\InnerThreads\Support\Realtime;
@@ -48,9 +49,11 @@ final class GroupMessagingTest extends TestCase
         $new = $this->send($chat, 'Welcome @Later', ['mentions' => [(string) $later->id], 'reply_to_id' => $early]);
 
         $this->actingAs($later)->getJson("{$path}/messages")->assertOk()
-            ->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.id', $new)
-            ->assertJsonPath('messages.0.reply_to', null)
-            ->assertJsonPath('messages.0.mentions.0', (string) $later->id);
+            ->assertJsonCount(2, 'messages')->assertJsonPath('messages.0.group_event', 'members_added')
+            ->assertJsonPath('messages.0.text', 'Owner added you.')
+            ->assertJsonPath('messages.1.id', $new)
+            ->assertJsonPath('messages.1.reply_to', null)
+            ->assertJsonPath('messages.1.mentions.0', (string) $later->id);
         $this->putJson("{$path}/receipt", ['read_through' => $early])->assertNotFound();
         $this->putJson("{$path}/receipt", ['delivered_through' => $new])->assertOk();
         $this->patchJson($path, ['title' => 'Unauthorized'])->assertForbidden();
@@ -65,7 +68,75 @@ final class GroupMessagingTest extends TestCase
         $this->actingAs($later)->getJson("{$path}/messages/{$new}")->assertNotFound();
         $this->actingAs($member)->deleteJson($path)->assertNoContent();
         $this->getJson($path)->assertNotFound();
-        $this->assertDatabaseCount('tkit_messages', 2);
+        $this->assertDatabaseCount('tkit_messages', 6);
+    }
+
+    public function test_activity_and_private_group_photos_follow_group_permissions(): void
+    {
+        $owner = $this->user('Owner');
+        $member = $this->user('Member');
+        $added = $this->user('New Member');
+        $outsider = $this->user('Outsider');
+        $inbox = self::API.'/conversations';
+        $group = $this->actingAs($owner)->postJson($inbox.'/group', [
+            'title' => 'Workshop', 'user_ids' => [(string) $member->id],
+        ])->assertCreated()->json('conversation.id');
+        $path = $inbox.'/'.$group;
+
+        $created = $this->getJson($path.'/messages')->assertOk()
+            ->assertJsonPath('messages.0.text', 'You created this group.')
+            ->assertJsonPath('messages.0.receipts', null)->json('messages.0.id');
+        $this->deleteJson($path.'/messages/'.$created, ['scope' => 'me'])->assertNotFound();
+        $this->putJson($path.'/messages/'.$created.'/star', ['starred' => true])->assertNotFound();
+
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1sAAAAASUVORK5CYII=');
+        $upload = fn () => ['photo' => UploadedFile::fake()->createWithContent('group.png', $png)];
+        $headers = ['Accept' => 'application/json'];
+        $this->actingAs($member)->post($path.'/photo', $upload(), $headers)->assertForbidden();
+        $this->actingAs($owner)->patchJson($path, ['title' => 'Night shift'])->assertOk();
+        $this->patchJson($path, ['title' => 'Night shift'])->assertOk();
+        $photo = $this->post($path.'/photo', $upload(), $headers)->assertOk()->json('conversation.avatar_url');
+        $this->post($path.'/photo', $upload(), $headers)->assertOk()->assertJsonPath('conversation.avatar_url', $photo);
+        $picker = self::API.'/people?include_groups=1';
+        $this->actingAs($outsider)->get($photo)->assertNotFound();
+        $this->getJson($picker)->assertOk()->assertJsonCount(0, 'groups');
+        $this->actingAs($member)->get($photo)->assertOk()->assertContent($png)->assertHeader('Cache-Control', 'no-store, private');
+        $this->getJson($picker)->assertOk()->assertJsonPath('groups.0.avatar_url', $photo);
+        $this->getJson($inbox.'?notifications=1&notifications_after=0&sync_delivery=1')->assertOk()
+            ->assertJsonPath('unread_total', 0)->assertJsonPath('notifications', [])->assertJsonPath('pending_delivery', []);
+
+        $this->actingAs($owner)->postJson($path.'/members', ['user_ids' => [(string) $added->id]])->assertOk();
+        $this->actingAs($added)->getJson($path.'/messages')->assertOk()
+            ->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.text', 'Owner added you.');
+        $this->actingAs($owner)->deleteJson($path.'/members', ['user_id' => (string) $member->id])->assertNoContent();
+        $this->actingAs($member)->get($photo)->assertNotFound();
+        $this->actingAs($added)->deleteJson($path.'/members')->assertNoContent();
+        $this->actingAs($owner)->deleteJson($path.'/photo')->assertOk()->assertJsonPath('conversation.avatar_url', null);
+        $this->get($photo)->assertNotFound();
+        $history = $this->getJson($path.'/messages')->assertOk()->json('messages');
+        $this->assertSame([
+            'created', 'renamed', 'photo_changed', 'members_added', 'member_removed', 'member_left', 'photo_removed',
+        ], array_column($history, 'group_event'));
+        $this->assertSame('You removed Member.', $history[4]['text']);
+        $this->assertSame('New Member left the group.', $history[5]['text']);
+        $this->getJson($inbox)->assertOk()->assertJsonPath('conversations.0.latest.text', 'You removed the group photo.');
+    }
+
+    public function test_everyone_mention_keeps_its_identity_until_it_is_replaced(): void
+    {
+        $owner = $this->user('Owner');
+        $member = $this->user('Member');
+        $other = $this->user('Another');
+        $path = self::API.'/conversations';
+        $chat = $this->actingAs($owner)->postJson($path.'/group', [
+            'title' => 'Workshop', 'user_ids' => [(string) $member->id, (string) $other->id],
+        ])->assertCreated()->json('conversation.id');
+        $message = $this->send($chat, 'hello @all', ['mention_all' => true]);
+        $messagePath = $path.'/'.$chat.'/messages/'.$message;
+        $this->actingAs($member)->getJson($messagePath)->assertOk()
+            ->assertJsonPath('message.mention_all', true)->assertJsonCount(2, 'message.mentions');
+        $this->actingAs($owner)->patchJson($messagePath, ['text' => 'hello @Member', 'mentions' => [(string) $member->id]])
+            ->assertOk()->assertJsonPath('message.mention_all', false)->assertJsonPath('message.mentions', [(string) $member->id]);
     }
 
     public function test_conversation_picker_finds_only_groups_the_viewer_can_open(): void

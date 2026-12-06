@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Http;
 
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use TeamKrope\InnerThreads\Events\ConversationChanged;
+use TeamKrope\InnerThreads\Models\Conversation;
 use TeamKrope\InnerThreads\Models\Message;
 use TeamKrope\InnerThreads\Models\Membership;
 use TeamKrope\InnerThreads\Support\Attachments;
@@ -170,6 +171,12 @@ final class DirectoryController
         return $this->access->inbox($context, $query === '' ? false : null)
             ->where('type', 'group')
             ->when($query !== '', fn ($groups) => $groups->whereRaw("LOWER(title) LIKE ? ESCAPE '!'", ['%'.$needle.'%']))
-            ->orderByDesc('last_message_id')->orderByDesc('id')->limit($limit)->get(['id', 'title']);
+            ->with('photo:conversation_id,key')
+            ->orderByDesc('last_message_id')->orderByDesc('id')->limit($limit)->get(['id', 'title'])
+            ->map(fn (Conversation $group): array => [
+                'id' => $group->id,
+                'title' => $group->title,
+                ...(MessageRules::enabled('groups') && $group->photo ? ['avatar_url' => $group->photo->url()] : []),
+            ]);
     }
 }

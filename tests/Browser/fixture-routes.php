@@ -43,6 +43,7 @@ Route::prefix('_inner-threads-smoke')->group(function (): void {
     Route::get('widget', function (Request $request) use ($guardFixture): string {
         $guardFixture($request);
         $mode = $request->query('mode') === 'inline' ? 'inline' : 'floating';
+        $customLauncher = $mode === 'floating' && $request->query('launcher') === 'custom';
 
         return Blade::render(<<<'BLADE'
             <!doctype html>
@@ -56,10 +57,15 @@ Route::prefix('_inner-threads-smoke')->group(function (): void {
                 <main style="max-width: 960px; margin: 35px auto; padding: 0 18px">
                     <h1>Inner Threads sandbox</h1>
                     <p>{{ auth()->user()->name }}</p>
-                    <x-inner-threads::widget :mode="$mode" />
+                    @if ($customLauncher)
+                        <button type="button" id="nav-messages" data-inner-threads-trigger="staff-chat">
+                            Messages <span data-inner-threads-unread hidden></span>
+                        </button>
+                    @endif
+                    <x-inner-threads::widget id="staff-chat" :mode="$mode" :show-launcher="! $customLauncher" />
                 </main>
               </body>
             </html>
-        BLADE, ['mode' => $mode]);
+        BLADE, ['mode' => $mode, 'customLauncher' => $customLauncher]);
     })->middleware('auth');
 });

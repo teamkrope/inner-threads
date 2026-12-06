@@ -5,6 +5,7 @@
     'theme' => config('inner-threads.widget.theme'),
     'accent' => config('inner-threads.widget.accent'),
     'label' => config('inner-threads.widget.brand'),
+    'showLauncher' => config('inner-threads.widget.show_launcher', true),
     'showWatermark' => config('inner-threads.widget.show_watermark', true),
     'dates' => null,
     'assets' => null,
@@ -40,6 +41,7 @@
          data-theme="{{ $theme }}"
          data-accent="{{ $accent }}"
          data-label="{{ $label }}"
+         data-show-launcher="{{ filter_var($showLauncher, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false' }}"
          data-show-watermark="{{ filter_var($showWatermark, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false' }}"
          data-locale="{{ str_replace('_', '-', app()->getLocale()) }}"
          data-dates="{{ $dateOptions }}"

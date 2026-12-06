@@ -34,7 +34,7 @@ Use `CHROME_EXECUTABLE` to select an existing Chrome installation or `INNER_THRE
 
 ## Upgrade a stable release
 
-Update the Composer constraint to `^1.3`. This release adds no migrations. Run `php artisan migrate` if an earlier package migration is pending, then rebuild route and config caches. If the host serves published assets, run `php artisan vendor:publish --tag=inner-threads-assets --force` to deploy the updated module bundle. Set up [contact visibility](integration.md#optional-role-based-contacts) only if the host uses role rules.
+Update the Composer constraint to `^1.4`. Run `php artisan migrate` before serving the upgraded widget. The v1.4.0 migration adds private group photos and the message metadata used for group activity and `@all`. Rebuild route and config caches after the migration. If the host serves published assets, run `php artisan vendor:publish --tag=inner-threads-assets --force` to deploy the updated module bundle. Set up [contact visibility](integration.md#optional-role-based-contacts) only if the host uses role rules.
 
 ## Upgrade from the placeholder package
 

@@ -101,11 +101,31 @@ Pass `{ focus: false }` as the second argument to `open()` if your app opens a t
 
 To override labels and server previews, publish the translation files with `php artisan vendor:publish --tag=inner-threads-lang` and add a locale. To style the widget from the host, set CSS variables on its root such as `--inner-threads-width`, `--inner-threads-height`, `--inner-threads-offset`, `--inner-threads-z` and `--inner-threads-accent`. Keep the accent readable with white text on action buttons.
 
+## Custom launchers and unread badges
+
+```blade
+@auth
+    <button type="button" data-inner-threads-trigger="staff-chat">
+        Messages <span class="nav-badge" data-inner-threads-unread hidden></span>
+    </button>
+
+    <x-inner-threads::widget id="staff-chat" :show-launcher="false" />
+@endauth
+```
+
+Give each widget a unique ID. Any matching `button[data-inner-threads-trigger]` present when that widget mounts can open or close its floating panel. You can use the same ID on both a desktop nav button and a mobile menu button. Use the same auth guard for the button and widget. You can also keep both launchers by leaving `show-launcher` at its default. To hide the built-in launcher for all widgets, set `widget.show_launcher` to `false` in the Laravel config. Inline widgets are already open and have no floating launcher.
+
+Style the optional badge in your app. It starts hidden, hides at zero, and shows `99+` above 99. Preserve the `hidden` attribute in custom CSS. The widget exposes the exact unread count to screen readers and restores focus to the opener when the panel closes. The badge counts unread messages across active chats, including muted chats. Archived chats retain their own unread counts. Updates use the widget's existing polling or configured realtime connection and run while the panel is closed.
+
+For manual JavaScript mounts, pass `showLauncher: false`. Use the HTML wiring above with a manual mount, or call `chat.open()`, `chat.open(conversationId)` and `chat.close()` yourself. Listen for `inner-threads:unread` on the widget root for the first successful count and subsequent changes. The event contains `detail.count` as a number and stays on that root. `chat.getUnreadCount()` returns the latest count or `null` before it loads. For buttons rendered after the widget mounts, use this JavaScript API and remove your listener when the host component unmounts. For an older widget using static assets, update the package and republish the JS and CSS together before adding these options.
+
 ## Conversation details
 
 Open a contact or group header to see shared links and files, and current group members. The links and documents views read the same authorized history as the timeline. Each entry shows the full message with its text and attachments, with an action to open it in the conversation. Sender-only message info displays the people who received or read the message and the time the app recorded each receipt. Receipt timestamps are available for activity recorded after the receipt events migration.
 
-Select a group member's name or an individual mention to see their contact info. The message icon opens a direct chat with that person. Existing direct chats show their settings and shared items in the profile.
+Select a group member's name or an individual mention to see their contact info. A mention of your own account opens Your profile. Select `@all` to open Group info. Use the message icon in the member list to open a direct chat, including your own private self-chat. Existing direct chats show their settings and shared items in the profile.
+
+Group owners and admins can add, change, or remove a group photo in Group info. The timeline records group creation, name and photo changes, additions and removals, members leaving, and role changes. Activity entries follow the group's history visibility and leave unread counts to regular messages.
 
 The composer previews the first eligible public HTTP or HTTPS link. Closing the preview keeps the link in the message and omits the card. A card can accompany photos, videos, or documents. MP4 and WebM videos can play inside the widget when `attachments.video_preview` is enabled.
 
@@ -123,7 +143,7 @@ Recordings use the same private disk and per-file size limit as attachments. The
 
 ## Data and retention
 
-The migrations leave eight `tkit_*` tables in the host's default database. Existing `inner_threads_*` tables are renamed in place. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
+The migrations create the package's `tkit_*` tables in the host's default database. Existing `inner_threads_*` tables are renamed in place. Fresh installs start empty. The package does not read legacy portal-specific tables. Use the host's database and file backup systems, and avoid deleting the storage volume on deploy. The provided migrations use scalar IDs, composite indexes and JSON supported by Laravel's MySQL, PostgreSQL and SQLite drivers.
 
 When a group owner closes a group through the conversation DELETE endpoint, its records and files are retained and its API access is closed. Deleting a message for everyone clears its body, attachment records, mentions and reactions while keeping a tombstone for continuity. The attachment file is removed after the transaction commits. Host monitoring should track storage deletion errors, and hosts using external backups or object versioning should apply their own retention rules there.
 

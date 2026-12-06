@@ -35,6 +35,7 @@ final class ConversationController
             'unread' => ['sometimes', 'boolean'],
             'include_self' => ['sometimes', 'boolean'],
             'sync_unread' => ['sometimes', 'boolean'],
+            'sync_delivery' => ['sometimes', 'boolean'],
             'notifications' => ['sometimes', 'boolean'],
             'notifications_after' => ['nullable', 'integer', 'min:0'],
         ]);
@@ -79,6 +80,7 @@ final class ConversationController
             $context, $page->getCollection(), $archived,
             notifications: $notifications, after: $after,
             syncUnread: $cursor === null && ($data['sync_unread'] ?? false),
+            syncDelivery: $cursor === null && ($data['sync_delivery'] ?? false) && MessageRules::enabled('receipts'),
         );
         $result['next_cursor'] = $page->nextCursor()?->encode();
         if (! $archived && ! $unread && $cursor === null && ($data['include_self'] ?? false)) {
@@ -138,6 +140,36 @@ final class ConversationController
         $conversation = $this->commands->rename($context, $conversationId, $data['title']);
 
         return response()->json(['conversation' => $this->view->detail($context, $conversation)]);
+    }
+
+    public function storePhoto(Request $request, int $conversationId): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', 'file', 'max:'.ProfilePreferences::MAX_PHOTO_KILOBYTES,
+                'mimetypes:image/jpeg,image/png,image/webp', 'dimensions:max_width=512,max_height=512'],
+        ]);
+        $context = Context::fromRequest($request);
+        $conversation = $this->commands->changePhoto($context, $conversationId, $request->file('photo'));
+
+        return response()->json(['conversation' => $this->view->detail($context, $conversation)]);
+    }
+
+    public function removePhoto(Request $request, int $conversationId): JsonResponse
+    {
+        $context = Context::fromRequest($request);
+        $conversation = $this->commands->changePhoto($context, $conversationId, null);
+
+        return response()->json(['conversation' => $this->view->detail($context, $conversation)]);
+    }
+
+    public function showPhoto(Request $request, int $conversationId, string $key): Response
+    {
+        MessageRules::requireFeature('groups');
+        [$conversation] = $this->access->get(Context::fromRequest($request), $conversationId);
+        abort_unless($conversation->type === 'group', 404);
+        $photo = $conversation->photo()->where('key', $key)->firstOrFail();
+
+        return response(base64_decode($photo->photo, true), 200, ['Content-Type' => $photo->mime_type]);
     }
 
     public function addMembers(Request $request, int $conversationId): JsonResponse

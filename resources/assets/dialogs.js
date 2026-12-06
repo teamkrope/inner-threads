@@ -108,7 +108,7 @@ export function showConversationPicker(widget) {
         const groups = data.groups ?? [];
         const active = document.activeElement;
         const key = list.contains(active) ? active.dataset.pickerKey : null;
-        const groupRows = groups.map(group => choice('group:' + group.id, group.title, null, true, () => {
+        const groupRows = groups.map(group => choice('group:' + group.id, group.title, group.avatar_url, true, () => {
             widget.resetSearch();
             return widget.openChat(group.id);
         }));
@@ -242,7 +242,7 @@ export function showMemberPicker(widget, conversation = null, { onReturn = null 
             widget.resetSearch();
             await widget.openChat(response.conversation.id);
         }
-        await widget.loadInbox();
+        await widget.refresh();
     }));
 
     paint();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Support;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Ramsey\Uuid\Uuid;
@@ -66,7 +67,7 @@ final class MessageCommands
                 $reply = $data['reply_to_id'] ?? null;
                 if ($reply !== null) {
                     MessageRules::requireFeature('replies');
-                    $quoted = $this->access->history($own)->whereNull('deleted_at')->find($reply);
+                    $quoted = $this->access->history($own)->whereNull('deleted_at')->whereNull('group_event')->find($reply);
                     if ($quoted === null) {
                         throw ValidationException::withMessages(['reply_to_id' => 'The quoted message is unavailable in this conversation.']);
                     }
@@ -84,6 +85,7 @@ final class MessageCommands
                     ] : null,
                     'reply_to_id' => $reply,
                     'mentions' => $mentions,
+                    'mention_all' => (bool) ($data['mention_all'] ?? false),
                 ]);
 
                 $documents = [];
@@ -138,13 +140,16 @@ final class MessageCommands
             abort_unless(MessageRules::canEdit($message, $context->actor), 403);
 
             $mentions = $message->mentions;
+            $mentionAll = $message->mention_all;
             if (array_key_exists('mentions', $data) || array_key_exists('mention_all', $data)) {
-                $mentions = $this->mentions($conversation, $context, $data['mentions'] ?? [], (bool) ($data['mention_all'] ?? false));
+                $mentionAll = (bool) ($data['mention_all'] ?? false);
+                $mentions = $this->mentions($conversation, $context, $data['mentions'] ?? [], $mentionAll);
             }
 
             $message->update([
                 ...$this->cipher->store($data['text']),
                 'mentions' => $mentions,
+                'mention_all' => $mentionAll,
                 'edited_at' => now(),
             ]);
             $this->linkPreviews->save($context, $message, $data, editing: true);
@@ -168,7 +173,7 @@ final class MessageCommands
 
         [$actors, $changed] = DB::transaction(function () use ($context, $id, $messageIds, $forMe): array {
             [$conversation, $own] = $this->access->get($context, $id, true);
-            $messages = $this->access->history($own, includeHidden: $forMe)->whereKey($messageIds)->get();
+            $messages = $this->access->history($own, includeHidden: $forMe)->whereNull('group_event')->whereKey($messageIds)->get();
             abort_unless($messages->count() === count($messageIds), 404);
 
             if ($forMe) {
@@ -208,6 +213,7 @@ final class MessageCommands
                 'body' => null,
                 'encrypted' => false,
                 'mentions' => null,
+                'mention_all' => null,
                 'reply_to_id' => null,
                 'voice_metadata' => null,
                 'deleted_at' => $now,
@@ -227,7 +233,7 @@ final class MessageCommands
     {
         DB::transaction(function () use ($context, $id, $messageId, $starred): void {
             [, $own] = $this->access->get($context, $id, true);
-            $this->access->history($own)->whereNull('deleted_at')->findOrFail($messageId);
+            $this->access->history($own)->whereNull('deleted_at')->whereNull('group_event')->findOrFail($messageId);
             $key = ['membership_id' => $own->id, 'message_id' => $messageId];
             $stars = DB::table('tkit_starred_messages');
 
@@ -247,7 +253,7 @@ final class MessageCommands
         [$conversation, $own, $message, $actors] = DB::transaction(function () use ($context, $id, $messageId, $emoji): array {
             [$conversation, $own] = $this->access->get($context, $id, true);
             $message = $this->access->message($own, $messageId);
-            abort_if($message->deleted_at !== null, 404);
+            abort_if($message->deleted_at !== null || $message->group_event !== null, 404);
 
             if ($emoji === null) {
                 $message->reactions()->where('actor', $context->actor)->delete();
@@ -260,6 +266,24 @@ final class MessageCommands
         $this->realtime->signal($context->workspace, $actors, $id, 'reaction', $messageId);
 
         return [$conversation, $own, $message];
+    }
+
+    public function acknowledgeDelivery(Context $context, array $messageIds): void
+    {
+        $targets = $this->access->unreadMessages($context, null)
+            ->whereIn('tkit_messages.id', $messageIds)
+            ->whereColumn('tkit_messages.id', '>', 'own.delivered_through')
+            ->groupBy('tkit_messages.conversation_id')
+            ->select('tkit_messages.conversation_id')->selectRaw('MAX(tkit_messages.id) as message_id')
+            ->pluck('message_id', 'conversation_id');
+
+        foreach ($targets as $conversationId => $messageId) {
+            try {
+                $this->receipt($context, (int) $conversationId, ['delivered_through' => (int) $messageId]);
+            } catch (ModelNotFoundException) {
+                // A conversation or message may become unavailable after the inbox sync.
+            }
+        }
     }
 
     public function receipt(Context $context, int $id, array $data): array

@@ -58,10 +58,10 @@ final class ConversationArchiveTest extends TestCase
         $this->putJson($inbox.'/'.$direct.'/archive', ['archived' => true])->assertNoContent();
         $this->getJson($inbox)->assertOk()->assertJsonCount(0, 'conversations');
         $cursor = $this->getJson($inbox.'?archived=1')->assertOk()
-            ->assertJsonPath('conversations.0.id', $direct)->json('next_cursor');
+            ->assertJsonPath('conversations.0.id', $group)->json('next_cursor');
         $this->assertNotEmpty($cursor);
         $this->getJson($inbox.'?archived=1&cursor='.rawurlencode($cursor))->assertOk()
-            ->assertJsonPath('conversations.0.id', $group)->assertJsonPath('next_cursor', null);
+            ->assertJsonPath('conversations.0.id', $direct)->assertJsonPath('next_cursor', null);
 
         $this->actingAs($owner)->getJson($inbox.'/'.$group)->assertOk()->assertJsonPath('conversation.archived', false);
         $this->getJson($inbox.'?archived=1')->assertOk()->assertJsonCount(0, 'conversations');

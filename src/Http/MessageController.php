@@ -108,7 +108,7 @@ final class MessageController
         $context = Context::fromRequest($request);
         [$conversation, $own] = $this->access->get($context, $conversationId);
         $message = $this->access->message($own, $messageId);
-        abort_unless($message->sender === $context->actor && $message->deleted_at === null, 404);
+        abort_unless($message->sender === $context->actor && $message->deleted_at === null && $message->group_event === null, 404);
 
         return response()->json($this->view->receiptDetails($context, $conversation, $message));
     }
@@ -208,9 +208,21 @@ final class MessageController
         $context = Context::fromRequest($request);
         [, $own] = $this->access->get($context, $conversationId);
         $message = $this->access->message($own, $messageId);
-        abort_unless($message->deleted_at === null, 404);
+        abort_unless($message->deleted_at === null && $message->group_event === null, 404);
 
         return response()->json(['reactions' => $this->view->reactionDetails($context, $message)]);
+    }
+
+    public function acknowledgeDelivery(Request $request): Response
+    {
+        MessageRules::requireFeature('receipts');
+        $data = $request->validate([
+            'message_ids' => ['required', 'array', 'max:'.MessageRules::MAX_DELIVERY_BATCH],
+            'message_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+        $this->commands->acknowledgeDelivery(Context::fromRequest($request), $data['message_ids']);
+
+        return response()->noContent();
     }
 
     public function receipt(Request $request, int $conversationId): JsonResponse

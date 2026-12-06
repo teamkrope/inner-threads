@@ -132,9 +132,52 @@ try {
 
     await mobile.getByRole('button', { name: 'Back to inbox' }).click();
     await mobile.locator('.inner-threads-chat-row').filter({ hasText: groupName }).click({ timeout: 18000 });
-    await thread(mobile).getByText('You were mentioned', { exact: true }).waitFor();
-    const groupEntry = messageContaining(mobile, 'You were mentioned');
+    await thread(mobile).getByText('Amina created this group.', { exact: true }).waitFor();
+    const groupEntry = thread(mobile).locator('article').filter({ hasText: '@Bilal Group mention from Amina' });
+    const tag = groupEntry.getByRole('button', { name: '@Bilal', exact: true });
+    await tag.waitFor();
+    assert.equal(await groupEntry.getByText('You were mentioned', { exact: true }).count(), 0);
     assert.equal(await groupEntry.locator('.inner-threads-bubble > .inner-threads-message-author').textContent(), 'Amina');
+    await tag.click();
+    await mobile.getByRole('dialog', { name: 'Your profile' }).getByText('Bilal', { exact: true }).waitFor();
+    await mobile.getByRole('button', { name: 'Close your profile' }).click();
+
+    await draft(desktop).fill('hello @All');
+    await desktop.getByRole('button', { name: 'Send', exact: true }).click();
+    await thread(desktop).getByRole('button', { name: '@all', exact: true }).click();
+    const groupInfo = desktop.getByRole('dialog', { name: 'Group info' });
+    const groupPhoto = desktop.waitForEvent('filechooser');
+    await groupInfo.getByRole('button', { name: 'Change group photo' }).click();
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAHUlEQVR4nGNUUdFgIBcwka1zVPOo5lHNo5qpohkAeQ4AmG4WLL0AAAAASUVORK5CYII=';
+    await (await groupPhoto).setFiles({ name: 'group.png', mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64') });
+    await groupInfo.getByRole('button', { name: 'Remove group photo' }).waitFor();
+    await groupInfo.getByRole('button', { name: 'Close group info' }).click();
+    await thread(desktop).getByText('You changed the group photo.', { exact: true }).waitFor();
+    await desktop.locator('.inner-threads-peer img').waitFor();
+
+    await draft(desktop).fill('replace @all');
+    await draft(desktop).evaluate(input => input.setSelectionRange('replace '.length, input.value.length));
+    await desktop.getByRole('button', { name: 'Insert emoji' }).click();
+    await desktop.getByRole('button', { name: '😀', exact: true }).click();
+    assert.equal(await draft(desktop).inputValue(), 'replace 😀');
+    assert.equal(await desktop.getByRole('button', { name: 'Remove @all', exact: true }).count(), 0);
+    const emojiSend = desktop.waitForResponse(response =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/messages') && response.ok());
+    await desktop.getByRole('button', { name: 'Send', exact: true }).click();
+    const { message: emojiMessage } = await (await emojiSend).json();
+    assert.equal(emojiMessage.mention_all, false);
+    assert.deepEqual(emojiMessage.mentions, []);
+
+    await thread(desktop).getByText('replace 😀', { exact: true }).waitFor();
+    await desktop.locator('.inner-threads-compose textarea:not(:disabled)').waitFor();
+    await draft(desktop).press('Escape');
+    await desktop.getByRole('button', { name: 'Message', exact: true }).click();
+    const groupPicker = desktop.getByRole('dialog', { name: 'New conversation' });
+    const groupChoice = groupPicker.getByRole('button', { name: groupName, exact: true });
+    await groupChoice.locator('img').waitFor();
+    await groupChoice.click();
+    await desktop.locator('.inner-threads-peer').getByText(groupName, { exact: true }).waitFor();
+
     await mobile.screenshot({ path: join(artifacts, 'mobile.png') });
     await desktop.screenshot({ path: join(artifacts, 'desktop.png') });
 
@@ -185,8 +228,45 @@ try {
     await desktop.goto(origin + '/_inner-threads-smoke/widget?mode=inline');
     await desktop.locator('[data-mode="inline"] .inner-threads-panel').waitFor({ state: 'visible' });
     assert.equal(await desktop.locator('.inner-threads-launcher').isVisible(), false);
+    await desktop.addInitScript(() => {
+        window.unreadCounts = [];
+        document.addEventListener('inner-threads:unread', event => {
+            window.unreadCounts.push(event.detail.count);
+        }, { capture: true });
+    });
+    await desktop.goto(origin + '/_inner-threads-smoke/widget?launcher=custom');
+    const launcher = desktop.locator('#nav-messages');
+    const badge = launcher.locator('[data-inner-threads-unread]');
+    const panel = desktop.locator('.inner-threads-panel');
+    await desktop.waitForFunction(() => window.unreadCounts.length > 0);
+    const initialUnread = await desktop.evaluate(() => window.unreadCounts.at(-1));
+    assert.equal(await badge.isVisible(), initialUnread > 0);
+    assert.equal(await desktop.locator('.inner-threads-launcher').isVisible(), false);
+    assert.equal(await panel.isVisible(), false);
+
+    const navMessage = 'Unread navigation badge · ' + nonce;
+    await mobile.getByRole('button', { name: 'Back to inbox' }).click();
+    await mobile.locator('.inner-threads-chat-row').filter({ has: amina }).click();
+    await draft(mobile).fill(navMessage);
+    await mobile.getByRole('button', { name: 'Send', exact: true }).click();
+    await desktop.waitForFunction(expected => window.unreadCounts.at(-1) === expected, initialUnread + 1, { timeout: 20000 });
+    assert.equal(await badge.textContent(), initialUnread + 1 > 99 ? '99+' : String(initialUnread + 1));
+    assert.equal(await panel.isVisible(), false);
+
+    await launcher.click();
+    await panel.waitFor();
+    assert.equal(await launcher.getAttribute('aria-expanded'), 'true');
+    const bilal = desktop.locator('.inner-threads-chat-title').filter({ hasText: /^Bilal$/ });
+    await desktop.locator('.inner-threads-chat-row').filter({ has: bilal }).click();
+    await thread(desktop).getByText(navMessage, { exact: true }).waitFor();
+    await desktop.waitForFunction(expected => window.unreadCounts.at(-1) === expected, initialUnread);
+    assert.equal(await badge.isVisible(), initialUnread > 0);
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    assert.equal(await launcher.getAttribute('aria-expanded'), 'false');
+    assert.equal(await launcher.evaluate(button => document.activeElement === button), true);
+
     assert.deepEqual(failures, []);
-    console.log('Browser smoke passed: authenticated desktop/mobile, direct send and reply, receipt, attachment download, group mention, user search, private stars, bulk deletion, and inline embed.');
+    console.log('Browser smoke passed: desktop/mobile, messages and receipts, attachments, mentions, stars, deletion, inline embed, and a custom launcher with a live unread badge.');
     console.log('Screenshots: ' + artifacts);
 } catch (error) {
     await Promise.allSettled(pages.map((page, index) => page.screenshot({ path: join(artifacts, 'failure-' + index + '.png') })));

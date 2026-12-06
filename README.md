@@ -9,7 +9,7 @@ Laravel 12 and 13 are the supported targets for new installs. Laravel 12 require
 Install with Composer. If Packagist is unavailable, add the public GitHub VCS repository as shown below.
 
 ```bash
-composer require "teamkrope/inner-threads:^1.3"
+composer require "teamkrope/inner-threads:^1.4"
 php artisan migrate
 ```
 
@@ -17,7 +17,7 @@ To install using GitHub directly, configure the repository before requiring the 
 
 ```bash
 composer config repositories.inner-threads vcs https://github.com/teamkrope/inner-threads
-composer require "teamkrope/inner-threads:^1.3"
+composer require "teamkrope/inner-threads:^1.4"
 ```
 
 For local development, use a Composer `path` repository pointing to your checkout.
@@ -40,6 +40,22 @@ You can also embed the widget in a page panel and set its appearance per mount.
     label="Team chat"
 />
 ```
+
+### Use your own Messages button
+
+You can open the floating inbox from your navigation and show the unread badge there without writing JavaScript.
+
+```blade
+@auth
+    <button type="button" data-inner-threads-trigger="staff-chat">
+        Messages <span class="nav-badge" data-inner-threads-unread hidden></span>
+    </button>
+
+    <x-inner-threads::widget id="staff-chat" :show-launcher="false" />
+@endauth
+```
+
+Use the same widget ID in both places. The package updates the optional badge while the panel is closed. Style the button and badge in your application. See [custom launchers](docs/integration.md#custom-launchers-and-unread-badges) for the JavaScript and configuration options.
 
 ## Configuration
 

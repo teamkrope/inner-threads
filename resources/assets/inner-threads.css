@@ -43,7 +43,7 @@
     --inner-threads-danger-bg: #fff1f0;
     --inner-threads-shadow: 0 16px 44px #24212917, 0 3px 10px #2421290b;
     --inner-threads-overlay-shadow: 0 4px 14px #24212910;
-    --inner-threads-z: 1000;
+    --inner-threads-z: 2147483646;
     --inner-threads-offset: 24px;
     --inner-threads-width: 960px;
     --inner-threads-height: 720px;
@@ -98,6 +98,18 @@
 }
 
 .inner-threads, .inner-threads :where(*) { scrollbar-width: thin; }
+.inner-threads :is(
+    .inner-threads-group-member-list,
+    .inner-threads-dialog-body .inner-threads-people,
+    .inner-threads-reaction-people,
+    .inner-threads-emoji-tray
+) { scrollbar-width: none; }
+.inner-threads :is(
+    .inner-threads-group-member-list,
+    .inner-threads-dialog-body .inner-threads-people,
+    .inner-threads-reaction-people,
+    .inner-threads-emoji-tray
+)::-webkit-scrollbar { display: none; }
 .inner-threads *, .inner-threads *::before, .inner-threads *::after { box-sizing: border-box; }
 .inner-threads [hidden] { display: none !important; }
 .inner-threads :where(h2, h3, h4, p) { margin: 0; }
@@ -260,12 +272,14 @@
 .inner-threads-result:hover, .inner-threads-person:hover, .inner-threads-person[aria-pressed="true"] { background: var(--inner-threads-wash); }
 .inner-threads-result > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .inner-threads-subtle { color: var(--inner-threads-subtle); font-size: 13px; }
-.inner-threads-inbox-empty, .inner-threads-no-messages { padding: 14px 9px; }
-.inner-threads-inbox-placeholder {
-    display: grid; justify-items: center; flex: 0 0 auto; gap: 9px; margin-block-start: 16px; padding: 12px 8px 18px;
+.inner-threads-inbox-empty { padding: 14px 9px; }
+.inner-threads-inbox-placeholder, .inner-threads-no-messages {
+    display: grid; justify-items: center; flex: 0 0 auto; gap: 9px; padding: 12px 8px;
     color: var(--inner-threads-subtle); text-align: center; font-size: 13px; font-weight: 400; overflow-wrap: anywhere;
 }
-.inner-threads-inbox-placeholder > .inner-threads-symbol { width: 25px; height: 25px; }
+.inner-threads-inbox-placeholder { margin-block-start: 16px; padding-block-end: 18px; }
+.inner-threads-no-messages { margin-block: auto; }
+:is(.inner-threads-inbox-placeholder, .inner-threads-no-messages) > .inner-threads-symbol { width: 25px; height: 25px; }
 
 .inner-threads-avatar {
     position: relative; display: inline-grid; flex: 0 0 auto; place-items: center; width: 44px; height: 44px; overflow: hidden;
@@ -369,6 +383,11 @@
     from { opacity: 0; transform: translateX(var(--inner-threads-select-offset, -6px)); }
 }
 .inner-threads-date { align-self: center; margin: 0 0 2px; padding: 4px 11px; border-radius: 20px; background: var(--inner-threads-wash); color: var(--inner-threads-subtle); font-size: 11px; font-weight: 600; }
+.inner-threads-group-update {
+    align-self: center; max-width: min(100%, 34rem); padding: 5px 12px; border-radius: 12px;
+    background: var(--inner-threads-wash); color: var(--inner-threads-subtle); text-align: center;
+    font-size: 12px; overflow-wrap: anywhere;
+}
 .inner-threads-load { min-height: 32px; align-self: center; margin: 5px; font-size: 12px; }
 .inner-threads-message { position: relative; display: flex; flex: 0 0 auto; align-items: center; min-width: 0; }
 .inner-threads-message[data-mine="true"] { justify-content: flex-end; }
@@ -444,8 +463,7 @@ a.inner-threads-link-preview:hover { background: color-mix(in srgb, currentColor
 .inner-threads-link-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: start; }
 .inner-threads-bubble > .inner-threads-link-preview, .inner-threads-message-caption > .inner-threads-link-preview { margin-block-end: 7px; }
 .inner-threads-mention-token { padding: 0 .18em; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); }
-.inner-threads-bubble em, .inner-threads-mentioned { color: currentColor; opacity: .85; font-size: 12px; }
-.inner-threads-mentioned { display: block; margin-top: 2px; }
+.inner-threads-bubble em { color: currentColor; opacity: .85; font-size: 12px; }
 .inner-threads-highlight .inner-threads-bubble { outline: 2px solid var(--inner-threads-focus); outline-offset: 3px; }
 .inner-threads-quote {
     position: relative; display: grid; width: calc(100% - 3px); gap: 1px;
@@ -461,10 +479,11 @@ a.inner-threads-link-preview:hover { background: color-mix(in srgb, currentColor
 .inner-threads-bubble > .inner-threads-files:first-child { margin-block-start: 0; }
 .inner-threads-file {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px;
-    min-width: 0; min-height: 53px; padding: 7px 9px; color: inherit; text-decoration: none;
+    min-width: 0; min-height: 53px; padding: 7px 9px;
     border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 14px;
     background: color-mix(in srgb, currentColor 5%, transparent);
 }
+.inner-threads .inner-threads-bubble a.inner-threads-file { color: inherit; text-decoration: none; }
 .inner-threads-file:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .inner-threads-file-details { display: grid; min-width: 0; line-height: 1.45; }
 .inner-threads-file-details strong { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -993,7 +1012,7 @@ button.inner-threads-reaction-person:hover { background: var(--inner-threads-was
 .inner-threads-contact-control-icon { display: grid; width: 30px; height: 30px; place-items: center; color: var(--inner-threads-subtle); }
 .inner-threads-contact-control-icon .inner-threads-symbol { width: 17px; height: 17px; }
 .inner-threads-contact-control .inner-threads-button { min-height: 31px; padding-inline: 10px; }
-.inner-threads-group-exit { justify-self: start; color: var(--inner-threads-danger); border-color: transparent; }
+.inner-threads-group-exit { justify-self: center; }
 .inner-threads-detail-tabs { display: flex; gap: 3px; padding: 4px; background: var(--inner-threads-wash); border-radius: 13px; }
 .inner-threads-detail-tab {
     flex: 1 1 0; min-width: 0; padding: 8px 4px; border: 1px solid transparent; border-radius: 10px; background: transparent;

@@ -8,7 +8,7 @@ final class InstallationSchema
 {
     public const TABLES = [
         'tkit_starred_messages', 'tkit_receipt_events', 'tkit_link_previews', 'tkit_user_preferences',
-        'tkit_hidden_messages', 'tkit_reactions', 'tkit_attachments', 'tkit_messages',
+        'tkit_group_photos', 'tkit_hidden_messages', 'tkit_reactions', 'tkit_attachments', 'tkit_messages',
         'tkit_memberships', 'tkit_conversations',
     ];
 

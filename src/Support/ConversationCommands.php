@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Support;
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use TeamKrope\InnerThreads\Models\Conversation;
 use TeamKrope\InnerThreads\Models\Membership;
@@ -65,6 +67,7 @@ final class ConversationCommands
             foreach ($people as $person) {
                 $conversation->members()->create(['actor' => Context::encode($person)]);
             }
+            GroupActivity::record($context, $conversation, 'created');
 
             return $conversation;
         }, 3);
@@ -78,7 +81,11 @@ final class ConversationCommands
     {
         [$conversation, $actors] = DB::transaction(function () use ($context, $id, $title): array {
             [$conversation] = $this->manage($context, $id);
+            if ($conversation->title === $title) {
+                return [$conversation, []];
+            }
             $conversation->update(['title' => $title]);
+            GroupActivity::record($context, $conversation, 'renamed', ['title' => $title]);
 
             return [$conversation, $conversation->members()->pluck('actor')->all()];
         }, 3);
@@ -106,6 +113,10 @@ final class ConversationCommands
                 ]);
             }
 
+            if ($new !== []) {
+                GroupActivity::record($context, $conversation, 'members_added', ['members' => $new]);
+            }
+
             return [$conversation, $new === [] ? [] : [...$actors, ...$new]];
         }, 3);
         $this->realtime->signal($context->workspace, $actors, $id, 'group');
@@ -124,10 +135,48 @@ final class ConversationCommands
                 throw ValidationException::withMessages(['user_id' => 'Select a different member to change their role.']);
             }
 
+            if ($target->role === $role) {
+                return [$conversation, []];
+            }
             $target->update(['role' => $role]);
             if ($role === 'owner') {
                 $own->update(['role' => 'admin']);
             }
+            $type = match ($role) {
+                'owner' => 'ownership_transferred',
+                'admin' => 'admin_added',
+                default => 'admin_removed',
+            };
+            GroupActivity::record($context, $conversation, $type, ['members' => [$target->actor]]);
+
+            return [$conversation, $conversation->members()->pluck('actor')->all()];
+        }, 3);
+        $this->realtime->signal($context->workspace, $actors, $id, 'group');
+
+        return $conversation;
+    }
+
+    public function changePhoto(Context $context, int $id, ?UploadedFile $upload): Conversation
+    {
+        $photo = $upload ? [
+            'mime_type' => $upload->getMimeType(),
+            'photo' => base64_encode($upload->get()),
+        ] : null;
+
+        [$conversation, $actors] = DB::transaction(function () use ($context, $id, $photo): array {
+            [$conversation] = $this->manage($context, $id);
+            if ($photo !== null) {
+                $image = $conversation->photo()->firstOrNew();
+                $image->fill($photo);
+                if (! $image->isDirty()) {
+                    return [$conversation, []];
+                }
+                $image->key = (string) Str::uuid();
+                $image->save();
+            } elseif (! $conversation->photo()->delete()) {
+                return [$conversation, []];
+            }
+            GroupActivity::record($context, $conversation, $photo !== null ? 'photo_changed' : 'photo_removed');
 
             return [$conversation, $conversation->members()->pluck('actor')->all()];
         }, 3);
@@ -158,6 +207,8 @@ final class ConversationCommands
 
             $actors = $conversation->members()->pluck('actor')->all();
             $target->delete();
+            GroupActivity::record($context, $conversation, $leave ? 'member_left' : 'member_removed',
+                $leave ? [] : ['members' => [$target->actor]]);
 
             return $actors;
         }, 3);

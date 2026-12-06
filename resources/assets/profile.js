@@ -1,7 +1,7 @@
 import { avatar, button, element } from './dom.js';
 import { drawer, isDrawerContent } from './dialogs.js';
 
-async function resizePhoto(file, byteLimit) {
+export async function resizePhoto(file, byteLimit) {
     const image = await createImageBitmap(file);
     try {
         const canvas = document.createElement('canvas');

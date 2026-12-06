@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 · 2026-12-06
+
+- Add group photos and timeline updates for creation, renames, photo changes, member changes, and role changes. Open Group info from `@all` and your own profile from a mention of your account.
+- Let a host replace or supplement the floating launcher with its own button and unread badge. JavaScript mounts can read the exact count and listen for changes on the widget root.
+- Update delivery receipts when the recipient’s open app receives an inbox update while the widget panel is closed. Reading a message remains a separate receipt.
+- Center the empty conversation state and Leave group action, use the widget theme for document cards, raise the floating widget above host overlays, and hide nested scrollbar tracks while preserving scrolling.
+
+Run `php artisan migrate` before serving the upgraded widget. The migration adds group photos and message metadata for group activity and `@all`. Existing messages and attachments are preserved. Rebuild cached routes and config and republish the complete asset bundle if you serve static assets.
+
 ## 1.3.0 · 2026-12-06
 
 - Show eligible contacts in the inbox before the first message. Keep empty conversations in a stable order and use a person icon when an account has no photo.

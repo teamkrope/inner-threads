@@ -42,6 +42,7 @@ final class ConversationAccess
             ->whereColumn('tkit_messages.id', '>', 'own.visible_after')
             ->whereColumn('tkit_messages.id', '>', 'own.read_through')
             ->whereNull('tkit_messages.deleted_at')
+            ->whereNull('tkit_messages.group_event')
             ->where('tkit_messages.sender', '!=', $context->actor)
             ->whereNotExists(fn (QueryBuilder $hidden) => $hidden->from('tkit_hidden_messages')
                 ->whereColumn('message_id', 'tkit_messages.id')->where('actor', $context->actor))

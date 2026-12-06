@@ -11,6 +11,8 @@ final class MessageRules
 {
     public const MAX_DELETE_BATCH = 100;
 
+    public const MAX_DELIVERY_BATCH = 60;
+
     private const MAX_DELETE_MINUTES = 3600;
 
     public static function enabled(string $feature): bool
@@ -32,7 +34,7 @@ final class MessageRules
 
     public static function deleteExpiresAt(Message $message, string $actor): ?CarbonInterface
     {
-        if (! self::enabled('delete_for_all') || $message->deleted_at !== null || $message->sender !== $actor) {
+        if (! self::enabled('delete_for_all') || $message->group_event !== null || $message->deleted_at !== null || $message->sender !== $actor) {
             return null;
         }
 

@@ -35,7 +35,9 @@ final class MessageView
         if ($showPreviews) {
             $messages->load('linkPreview:message_id,body,encrypted,image_type');
         }
-        $authors = $messages->flatMap(fn (Message $message): array => array_filter([$message->sender, $message->replyTo?->sender]))
+        $authors = $messages->flatMap(fn (Message $message): array => array_filter([
+            $message->sender, $message->replyTo?->sender, ...($message->group_event['members'] ?? []),
+        ]))
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->preferences->profiles($context, $authors);
         $conversation->loadMissing('members');
@@ -44,6 +46,7 @@ final class MessageView
 
         return $messages->map(function (Message $message) use ($context, $profiles, $conversation, $starred, $showPreviews): array {
             $deleted = $message->deleted_at !== null;
+            $activity = $message->group_event !== null;
             $sender = Context::decode($message->sender);
             $reply = $deleted ? null : $message->replyTo;
             $deleteUntil = MessageRules::deleteExpiresAt($message, $context->actor);
@@ -57,7 +60,9 @@ final class MessageView
                 'sender_avatar_url' => $profiles[$sender]['avatar_url'] ?? null,
                 'is_mine' => $message->sender === $context->actor,
                 'starred' => ! $deleted && $starred->has($message->id),
-                'text' => $deleted ? null : $this->cipher->read($message),
+                'text' => $deleted ? null : ($activity ? GroupActivity::text($context, $message, $profiles) : $this->cipher->read($message)),
+                ...($activity ? ['group_event' => $message->group_event['type']] : []),
+                'mention_all' => $deleted ? false : $message->mention_all,
                 'link_preview' => ! $deleted && $showPreviews ? $this->linkPreviews->view($message) : null,
                 'created_at' => $message->created_at->toISOString(),
                 'edited_at' => $message->edited_at?->toISOString(),
@@ -81,7 +86,7 @@ final class MessageView
                         'count' => $items->count(),
                         'mine' => $items->contains(fn (Reaction $reaction): bool => $reaction->actor === $context->actor),
                     ])->values()->all(),
-                'receipts' => $deleted || $message->sender !== $context->actor || ! MessageRules::enabled('receipts')
+                'receipts' => $activity || $deleted || $message->sender !== $context->actor || ! MessageRules::enabled('receipts')
                     ? null
                     : $this->receipts($conversation, $message),
                 'can_edit' => MessageRules::canEdit($message, $context->actor),
@@ -107,10 +112,15 @@ final class MessageView
             if (! $own) {
                 continue;
             }
-            $members = $chat->members->map(function (Membership $member) use ($profiles): array {
+            $members = $chat->members->map(function (Membership $member) use ($profiles, $context): array {
                 $id = Context::decode($member->actor);
 
-                return ['id' => $id, 'name' => $profiles[$id]['name'] ?? __('inner-threads::widget.unknown_user')];
+                return [
+                    'id' => $id,
+                    'name' => $profiles[$id]['name'] ?? __('inner-threads::widget.unknown_user'),
+                    'avatar_url' => $profiles[$id]['avatar_url'] ?? null,
+                    'is_me' => $member->actor === $context->actor,
+                ];
             })->all();
             $peer = $chat->members->first(fn (Membership $member): bool => $member->actor !== $context->actor);
             $title = $chat->title;
@@ -118,7 +128,7 @@ final class MessageView
                 $name = $profiles[Context::decode(($peer ?? $own)->actor)]['name'] ?? __('inner-threads::widget.unknown_user');
                 $title = $peer ? $name : __('inner-threads::widget.self_title', ['name' => $name]);
             }
-            $conversations[$id] = ['type' => $chat->type, 'members' => $members, 'title' => $title];
+            $conversations[$id] = ['id' => $chat->id, 'type' => $chat->type, 'members' => $members, 'title' => $title];
             // Membership may have changed since the initial starred query.
             $visible = new Collection($entries->filter(fn (Message $entry): bool => $entry->id > $own->visible_after)->all());
             foreach ($this->render($context, $chat, $own, $visible) as $message) {

@@ -109,6 +109,7 @@ return [
         'theme' => 'light',
         'accent' => '#29292e',
         'brand' => 'Inner Threads',
+        'show_launcher' => true,
         'show_watermark' => true,
         'dates' => [
             'relative' => true,

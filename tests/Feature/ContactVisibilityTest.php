@@ -86,7 +86,8 @@ final class ContactVisibilityTest extends TestCase
         $this->actingAs($admin)->getJson(self::API."/conversations/{$group}")->assertNotFound();
         $adminChat = $this->direct($admin, $solicitor);
         $this->actingAs($solicitor)->getJson(self::API.'/conversations')->assertOk()
-            ->assertJsonMissing(['id' => $adminChat, 'title' => 'Alex Admin']);
+            ->assertJsonMissingPath('conversations.2')
+            ->assertJsonMissing(['title' => 'Alex Admin']);
         $this->actingAs($admin)->send($adminChat, 'Privileged user started a conversation');
         $this->actingAs($solicitor)->getJson(self::API.'/conversations')->assertOk()
             ->assertJsonFragment(['id' => $adminChat, 'title' => 'Alex Admin']);

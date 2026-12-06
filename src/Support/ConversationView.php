@@ -22,18 +22,21 @@ final class ConversationView
 
     public function inbox(
         Context $context, Collection $conversations, bool $archived = false,
-        bool $notifications = false, ?int $after = null, bool $syncUnread = false,
+        bool $notifications = false, ?int $after = null, bool $syncUnread = false, bool $syncDelivery = false,
     ): array {
-        $summary = $this->unreadSummary($context, notificationAfter: $notifications ? $after : null);
+        $summary = $this->unreadSummary($context, notificationAfter: $notifications ? $after : null, delivery: $syncDelivery && ! $archived);
         $counts = $summary->pluck('count', 'conversation_id');
-        $scopeCounts = $archived
-            ? $this->unreadSummary($context, archived: true)->pluck('count', 'conversation_id')
-            : $counts;
+        $scope = $archived ? $this->unreadSummary($context, archived: true, delivery: $syncDelivery) : $summary;
+        $scopeCounts = $scope->pluck('count', 'conversation_id');
 
         return [
             'conversations' => $this->rows($context, $conversations, $scopeCounts),
             'unread_total' => (int) $counts->sum(),
             ...($syncUnread ? ['unread_counts' => (object) $scopeCounts->map(fn ($count): int => (int) $count)->all()] : []),
+            ...($syncDelivery ? [
+                'pending_delivery' => $scope->pluck('delivery_id')->filter()->sortDesc()->take(MessageRules::MAX_DELIVERY_BATCH)
+                    ->map(fn ($id): int => (int) $id)->values()->all(),
+            ] : []),
             ...($notifications ? [
                 'notification_cursor' => (int) $conversations->first()?->last_message_id,
                 'notifications' => $summary->filter(fn ($row): bool => ! empty($row->notification_id))
@@ -58,7 +61,7 @@ final class ConversationView
             return [];
         }
 
-        $conversations->load('members');
+        $conversations->load(['members', 'photo:conversation_id,key']);
         $profileIds = $conversations->flatMap(fn (Conversation $chat) => $chat->members->pluck('actor'))
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->preferences->profiles($context, $profileIds);
@@ -84,6 +87,12 @@ final class ConversationView
             ->whereIn('own.conversation_id', $conversations->modelKeys())
             ->selectSub($latestQuery, 'latest_id')->pluck('latest_id')->filter();
         $latest = Message::query()->whereKey($latestIds->all())->get()->keyBy('conversation_id');
+        $activityIds = $latest->filter(fn (Message $message): bool => $message->group_event !== null)
+            ->flatMap(fn (Message $message): array => [$message->sender, ...($message->group_event['members'] ?? [])])
+            ->uniqueStrict()->map([Context::class, 'decode'])->diff(array_keys($profiles))->values()->all();
+        if ($activityIds !== []) {
+            $profiles += $this->preferences->profiles($context, $activityIds);
+        }
 
         return $conversations->map(function (Conversation $chat) use ($context, $profiles, $counts, $latest, $detail): array {
             $own = $chat->members->first(fn (Membership $member): bool => $member->actor === $context->actor);
@@ -102,7 +111,8 @@ final class ConversationView
                 'title' => $title,
                 'is_self' => $self,
                 ...($peer ? ['peer_id' => Context::decode($peer->actor)] : []),
-                'avatar_url' => $profile['avatar_url'] ?? null,
+                'avatar_url' => MessageRules::enabled('groups') && $chat->photo
+                    ? $chat->photo->url() : ($profile['avatar_url'] ?? null),
                 'member_count' => $chat->members->count(),
                 'role' => $own?->role,
                 'can_manage' => $chat->type === 'group' && MessageRules::enabled('groups') && ($own?->canManage() ?? false),
@@ -112,7 +122,8 @@ final class ConversationView
                 'read_through' => $own?->read_through ?? 0,
                 'latest' => $message ? [
                     'id' => $message->id,
-                    'text' => $this->preview($message),
+                    'text' => $message->group_event !== null
+                        ? GroupActivity::text($context, $message, $profiles) : $this->preview($message),
                     'is_mine' => $message->sender === $context->actor,
                     'is_voice' => $voice,
                     ...($voice ? ['voice_duration_ms' => $message->voice_metadata['duration_ms'] ?? null] : []),
@@ -121,6 +132,7 @@ final class ConversationView
             ];
 
             if ($detail) {
+                $result['delivered_through'] = $own?->delivered_through ?? 0;
                 $restricted = $chat->type === 'group' && ContactVisibility::enabled();
                 $contacts = $restricted ? $this->contacts->filterProfiles($context, $profiles) : [];
                 $result['members'] = $chat->members->map(fn (Membership $member): array => [
@@ -136,13 +148,16 @@ final class ConversationView
     }
 
     private function unreadSummary(
-        Context $context, ?int $conversation = null, ?bool $archived = false, ?int $notificationAfter = null,
+        Context $context, ?int $conversation = null, ?bool $archived = false, ?int $notificationAfter = null, bool $delivery = false,
     ): \Illuminate\Support\Collection
     {
         $summary = $this->access->unreadMessages($context, $archived)
             ->when($conversation !== null, fn (Builder $query) => $query->where('tkit_messages.conversation_id', $conversation))
             ->groupBy('tkit_messages.conversation_id')
             ->select('tkit_messages.conversation_id')->selectRaw('COUNT(*) as count');
+        if ($delivery) {
+            $summary->selectRaw('MAX(CASE WHEN tkit_messages.id > own.delivered_through THEN tkit_messages.id END) as delivery_id');
+        }
         if ($notificationAfter !== null) {
             $summary->selectRaw(
                 'MAX(CASE WHEN NOT own.muted AND tkit_messages.id > own.notification_suppressed_through AND tkit_messages.id > ?

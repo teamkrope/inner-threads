@@ -6,6 +6,7 @@ namespace TeamKrope\InnerThreads\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 final class Conversation extends Model
 {
@@ -21,6 +22,11 @@ final class Conversation extends Model
     public function members(): HasMany
     {
         return $this->hasMany(Membership::class);
+    }
+
+    public function photo(): HasOne
+    {
+        return $this->hasOne(GroupPhoto::class);
     }
 
     public function messages(): HasMany

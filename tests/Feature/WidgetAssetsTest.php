@@ -50,6 +50,21 @@ final class WidgetAssetsTest extends TestCase
         self::assertStringContainsString('data-show-watermark="true"', $html);
     }
 
+    public function test_the_builtin_launcher_can_be_disabled_independently(): void
+    {
+        $this->actingAs($this->user('Amina'));
+
+        self::assertStringContainsString('data-show-launcher="true"', Blade::render('<x-inner-threads::widget />'));
+        $html = Blade::render('<x-inner-threads::widget id="staff-chat" :show-launcher="false" />');
+        self::assertStringContainsString('id="staff-chat"', $html);
+        self::assertStringContainsString('data-show-launcher="false"', $html);
+        self::assertStringContainsString('data-mode="floating"', $html);
+
+        config(['inner-threads.widget.show_launcher' => false]);
+        self::assertStringContainsString('data-show-launcher="false"', Blade::render('<x-inner-threads::widget />'));
+        self::assertStringContainsString('data-show-launcher="true"', Blade::render('<x-inner-threads::widget :show-launcher="true" />'));
+    }
+
     public function test_widget_merges_configured_date_options_and_explicit_blade_overrides(): void
     {
         $this->actingAs($this->user('Amina'));

@@ -23,6 +23,8 @@ final class Message extends Model
         'encrypted' => 'boolean',
         'is_voice' => 'boolean',
         'voice_metadata' => 'array',
+        'group_event' => 'array',
+        'mention_all' => 'boolean',
         'mentions' => 'array',
         'edited_at' => 'datetime',
         'deleted_at' => 'datetime',
