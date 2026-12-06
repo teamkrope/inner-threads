@@ -98,7 +98,7 @@ export function showConversationPicker(widget) {
     const choice = (key, name, photo, group, action) => {
         const row = button('', 'inner-threads-person', () => void perform(widget, row, action));
         row.dataset.pickerKey = key;
-        row.append(avatar(name, photo, { small: true, group }), element('span', 'inner-threads-picker-name', name));
+        row.append(avatar(photo, { small: true, group }), element('span', 'inner-threads-picker-name', name));
         return row;
     };
     watchPeople(widget, parent, search, (data = {}) => {
@@ -175,7 +175,7 @@ export function showMemberPicker(widget, conversation = null, { onReturn = null 
             });
             row.dataset.personId = person.id;
             row.setAttribute('aria-pressed', String(isSelected));
-            row.append(avatar(person.name, person.avatar_url, { small: true }), element('span', 'inner-threads-picker-name', person.name));
+            row.append(avatar(person.avatar_url, { small: true }), element('span', 'inner-threads-picker-name', person.name));
             if (isSelected) {
                 row.append(element('span', 'inner-threads-checkmark', icon('check')));
             }

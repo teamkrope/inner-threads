@@ -16,6 +16,7 @@ final class Context
     public readonly string $id;
     public readonly string $actor;
     public readonly string $workspace;
+    public readonly string $workspaceKey;
 
     public function __construct(
         public readonly Request $request,
@@ -29,6 +30,7 @@ final class Context
 
         $this->id = (string) $viewer->getAuthIdentifier();
         $this->actor = self::encode($this->id);
+        $this->workspaceKey = $workspace;
         $this->workspace = hash('sha256', $workspace);
     }
 

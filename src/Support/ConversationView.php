@@ -17,6 +17,7 @@ final class ConversationView
         private readonly ProfilePreferences $preferences,
         private readonly BodyCipher $cipher,
         private readonly ConversationAccess $access,
+        private readonly ContactVisibility $contacts,
     ) {}
 
     public function inbox(
@@ -62,6 +63,18 @@ final class ConversationView
             ->uniqueStrict()->map([Context::class, 'decode'])->values()->all();
         $profiles = $this->preferences->profiles($context, $profileIds);
 
+        if (! $detail && ContactVisibility::enabled()) {
+            $emptyPeers = $conversations->filter(fn (Conversation $chat): bool => $chat->type === 'direct' && ! $chat->last_message_id)
+                ->mapWithKeys(function (Conversation $chat) use ($context): array {
+                    $peer = $chat->members->firstWhere('actor', '!==', $context->actor);
+
+                    return $peer ? [$chat->id => Context::decode($peer->actor)] : [];
+                });
+            $contactable = $this->contacts->filterProfiles($context, array_intersect_key($profiles, array_fill_keys($emptyPeers->all(), true)));
+            $conversations = $conversations->reject(fn (Conversation $chat): bool =>
+                $emptyPeers->has($chat->id) && ! isset($contactable[$emptyPeers[$chat->id]]))->values();
+        }
+
         $latestQuery = Message::query()->select('tkit_messages.id')
             ->whereColumn('tkit_messages.conversation_id', 'own.conversation_id')
             ->whereColumn('tkit_messages.id', '>', 'own.visible_after')
@@ -88,6 +101,7 @@ final class ConversationView
                 'type' => $chat->type,
                 'title' => $title,
                 'is_self' => $self,
+                ...($peer ? ['peer_id' => Context::decode($peer->actor)] : []),
                 'avatar_url' => $profile['avatar_url'] ?? null,
                 'member_count' => $chat->members->count(),
                 'role' => $own?->role,
@@ -107,10 +121,13 @@ final class ConversationView
             ];
 
             if ($detail) {
+                $restricted = $chat->type === 'group' && ContactVisibility::enabled();
+                $contacts = $restricted ? $this->contacts->filterProfiles($context, $profiles) : [];
                 $result['members'] = $chat->members->map(fn (Membership $member): array => [
                     ...$this->profile($profiles, $member->actor),
                     'role' => $member->role,
                     'is_me' => $member->actor === $context->actor,
+                    ...($restricted ? ['can_contact' => isset($contacts[Context::decode($member->actor)])] : []),
                 ])->values()->all();
             }
 

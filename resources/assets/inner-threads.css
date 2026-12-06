@@ -268,22 +268,15 @@
 .inner-threads-inbox-placeholder > .inner-threads-symbol { width: 25px; height: 25px; }
 
 .inner-threads-avatar {
-    --inner-threads-avatar-hue: #6e706a;
     position: relative; display: inline-grid; flex: 0 0 auto; place-items: center; width: 44px; height: 44px; overflow: hidden;
-    border-radius: 50%; font-size: 12px; font-weight: 600; letter-spacing: .025em;
-    background: color-mix(in srgb, var(--inner-threads-avatar-hue) 9%, var(--inner-threads-panel));
-    color: color-mix(in srgb, var(--inner-threads-avatar-hue) 48%, var(--inner-threads-ink));
+    border-radius: 50%; background: var(--inner-threads-wash); color: var(--inner-threads-subtle);
 }
-.inner-threads-avatar[data-color="1"] { --inner-threads-avatar-hue: #786d83; }
-.inner-threads-avatar[data-color="2"] { --inner-threads-avatar-hue: #647584; }
-.inner-threads-avatar[data-color="3"] { --inner-threads-avatar-hue: #806f60; }
-.inner-threads-avatar[data-color="4"] { --inner-threads-avatar-hue: #747077; }
 .inner-threads-avatar.inner-threads-avatar-group {
     background: color-mix(in srgb, #7c6e7d 9%, var(--inner-threads-panel));
     color: var(--inner-threads-ink);
 }
-.inner-threads-avatar-group .inner-threads-symbol { width: 47%; height: 47%; }
-.inner-threads-avatar-small { width: 32px; height: 32px; font-size: 11px; }
+.inner-threads-avatar .inner-threads-symbol { width: 47%; height: 47%; }
+.inner-threads-avatar-small { width: 32px; height: 32px; }
 .inner-threads-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .inner-threads-main, .inner-threads-thread { min-height: 0; min-width: 0; }

@@ -9,7 +9,7 @@ const dateTime = (value, widget) => timeLabel(value, widget.locale, {
 
 function personRow(person, caption) {
     return element('div', 'inner-threads-person-row',
-        avatar(person.name, person.avatar_url, { small: true }),
+        avatar(person.avatar_url, { small: true }),
         element('div', '', element('strong', '', person.name), caption ? element('span', 'inner-threads-subtle', caption) : null));
 }
 
@@ -60,7 +60,7 @@ export function showReactionDetails(widget, message, anchor, update = null) {
                 const row = person.is_me
                     ? button('', 'inner-threads-reaction-person', () => void removal(row))
                     : element('div', 'inner-threads-reaction-person');
-                row.append(avatar(name, person.avatar_url, { small: true }),
+                row.append(avatar(person.avatar_url, { small: true }),
                     element('span', 'inner-threads-reaction-person-name', name,
                         person.is_me ? element('small', 'inner-threads-subtle', t('remove_reaction')) : null),
                     element('span', 'inner-threads-reaction-person-emoji', person.emoji));
@@ -175,7 +175,7 @@ function showAttachmentViewer(widget, files, active, back = null) {
 function contactSummary(widget, conversation, message = null) {
     const { t } = widget;
     const portrait = element('div', 'inner-threads-contact-portrait',
-        avatar(conversation.title, conversation.avatar_url, { group: conversation.type === 'group' }));
+        avatar(conversation.avatar_url, { group: conversation.type === 'group' }));
     const title = element('strong', '', conversation.title);
     const summary = element('div', 'inner-threads-contact-summary', portrait, title, message);
     if (!conversation.can_manage) return summary;
@@ -329,10 +329,10 @@ function groupMembers(widget, chat, returnTo) {
         const title = member.is_me ? element('strong', '', name) : button(name, 'inner-threads-person-link',
             () => showContact(widget, null, { member, back: returnTo }));
         const actions = element('div', 'inner-threads-member-actions');
-        const row = element('div', 'inner-threads-group-member', avatar(member.name, member.avatar_url, { small: true }),
+        const row = element('div', 'inner-threads-group-member', avatar(member.avatar_url, { small: true }),
             element('div', 'inner-threads-group-member-name', title,
                 element('span', 'inner-threads-subtle', t(member.role))), actions);
-        if (!member.is_me) {
+        if (!member.is_me && member.can_contact !== false) {
             actions.append(iconButton(t('message_member').replace(':name', () => member.name), 'chat',
                 () => void widget.startDirect(member.id), 'inner-threads-member-control'));
         }
@@ -413,7 +413,7 @@ function groupExit(widget, chat, returnTo) {
 export function showContact(widget, conversation, { member = null, back = null, initialTab = 'links', restore = null } = {}) {
     const { t, client } = widget;
     const heading = t(conversation?.type === 'group' ? 'group_info' : 'contact_info');
-    const message = member ? iconButton(t('message_member').replace(':name', () => member.name), 'chat', null,
+    const message = member && member.can_contact !== false ? iconButton(t('message_member').replace(':name', () => member.name), 'chat', null,
         'inner-threads-member-control') : null;
     const profile = conversation ?? { title: member.name, avatar_url: member.avatar_url };
     const body = element('div', 'inner-threads-dialog-body inner-threads-contact', contactSummary(widget, profile, message));
@@ -427,7 +427,7 @@ export function showContact(widget, conversation, { member = null, back = null, 
 
     const addDetails = chat => renderContactDetails(widget, chat, body, signal, { member, back, initialTab, restore });
     if (conversation) addDetails(conversation);
-    else void loadDirect();
+    else if (message) void loadDirect();
 
     async function loadDirect() {
         const spinner = element('span', 'inner-threads-history-spinner');

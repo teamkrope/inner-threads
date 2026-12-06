@@ -70,7 +70,7 @@ export function showProfile(widget) {
 
     function draw() {
         const { user, profile } = widget.config;
-        person.replaceChildren(avatar(user.name, user.avatar_url));
+        person.replaceChildren(avatar(user.avatar_url));
         remove.hidden = !profile.has_photo && !widget.localProfilePhoto;
         drawNotifications();
         const theme = widget.root.dataset.theme;

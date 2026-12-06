@@ -6,6 +6,8 @@ namespace TeamKrope\InnerThreads;
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use TeamKrope\InnerThreads\Console\Doctor;
+use TeamKrope\InnerThreads\Console\PurgeInstallation;
 use TeamKrope\InnerThreads\Console\ReencryptBodies;
 use TeamKrope\InnerThreads\Contracts\UserDirectory;
 use TeamKrope\InnerThreads\Http\AssetController;
@@ -47,7 +49,7 @@ final class InnerThreadsServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReencryptBodies::class]);
+            $this->commands([Doctor::class, PurgeInstallation::class, ReencryptBodies::class]);
             $this->publishes([
                 __DIR__.'/../config/inner-threads.php' => config_path('inner-threads.php'),
             ], 'inner-threads-config');

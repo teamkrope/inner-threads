@@ -47,6 +47,8 @@ Sent messages expose the saved card as `link_preview`. On edit, send `link_previ
 
 Workspace, membership and message visibility are checked server-side. An inaccessible conversation or attachment returns `404`. A denied action in a visible conversation returns `403`. Validation failures return `422` with Laravel's field errors. Rate limits return `429`.
 
+With [contact role rules](integration.md#optional-role-based-contacts) enabled, group details include `members[].can_contact`. Direct chat lookup and creation and new group invitations return `422` if the supplied user ID is outside the caller's allowed contacts.
+
 Example message request.
 
 ```json

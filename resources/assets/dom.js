@@ -261,15 +261,13 @@ export function groupNameField(label, limit = 70) {
     return { name, field, counter, setValue, isValid: () => Boolean(name.value.trim()) && [...name.value].length <= limit };
 }
 
-export function avatar(name, url, options = {}) {
-    const initials = (String(name ?? '').trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0] ?? '').join('') || '?').toUpperCase();
-    const node = element('span', 'inner-threads-avatar' + (options.small ? ' inner-threads-avatar-small' : ''), initials);
-    node.dataset.color = String(Array.from(initials).reduce((hash, char) => hash + char.codePointAt(0), 0) % 5);
+export function avatar(url, options = {}) {
+    const node = element('span', 'inner-threads-avatar' + (options.small ? ' inner-threads-avatar-small' : ''),
+        icon(options.group ? 'group' : 'user'));
     node.setAttribute('aria-hidden', 'true');
 
     if (options.group) {
         node.classList.add('inner-threads-avatar-group');
-        node.replaceChildren(icon('group'));
         return node;
     }
 

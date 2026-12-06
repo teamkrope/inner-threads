@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace TeamKrope\InnerThreads\Support;
 
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use TeamKrope\InnerThreads\Contracts\UserDirectory;
@@ -15,6 +16,7 @@ final class ProfilePreferences
     public function __construct(
         private readonly UserDirectory $directory,
         private readonly ConversationAccess $access,
+        private readonly ContactVisibility $contacts,
     ) {}
 
     public function current(Context $context): array
@@ -97,7 +99,15 @@ final class ProfilePreferences
         abort_unless($photo !== null, 404);
         if ($photo->actor !== $context->actor) {
             $owner = Context::decode($photo->actor);
-            abort_unless(isset($this->directory->profiles($context, [$owner])[$owner]), 404);
+            $profiles = $this->directory->profiles($context, [$owner]);
+            abort_unless(isset($profiles[$owner]), 404);
+            if (ContactVisibility::enabled() && ! isset($this->contacts->filterProfiles($context, $profiles)[$owner])) {
+                $sharesChat = $this->access->inbox($context, null)
+                    ->where(fn (EloquentBuilder $chats) => $chats->where('type', 'group')->orWhere('last_message_id', '>', 0))
+                    ->whereHas('members', fn (EloquentBuilder $members) => $members->where('actor', $photo->actor))
+                    ->exists();
+                abort_unless($sharesChat, 404);
+            }
         }
 
         return $photo;

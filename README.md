@@ -9,7 +9,7 @@ Laravel 12 and 13 are the supported targets for new installs. Laravel 12 require
 Install with Composer. If Packagist is unavailable, add the public GitHub VCS repository as shown below.
 
 ```bash
-composer require teamkrope/inner-threads:^1.2
+composer require "teamkrope/inner-threads:^1.3"
 php artisan migrate
 ```
 
@@ -17,7 +17,7 @@ To install using GitHub directly, configure the repository before requiring the 
 
 ```bash
 composer config repositories.inner-threads vcs https://github.com/teamkrope/inner-threads
-composer require teamkrope/inner-threads:^1.2
+composer require "teamkrope/inner-threads:^1.3"
 ```
 
 For local development, use a Composer `path` repository pointing to your checkout.
@@ -51,6 +51,7 @@ php artisan vendor:publish --tag=inner-threads-config
 | --- | --- |
 | `routing` | Same-origin session auth and CSRF at `/inner-threads/api/v1`. Choose the prefix, middleware and independent read, write and send limits. |
 | `users` / `directory` | Use the signed-in user model or configure a model, display fields, active-user filter and a custom workspace-aware directory. |
+| `visibility` | Optional contact rules for roles already defined in your app. Disabled by default. |
 | `encryption` | Body encryption on. Choose a dedicated 32-byte key, previous keys and whether to encrypt new writes. |
 | `features` | Toggle groups, user search, opt-in message and group search, attachments, voice messages, replies, mentions, reactions, editing, delete options, receipt visibility and opt-in browser notifications. |
 | `groups` | Choose the member limit, whether new members can see prior history, and whether members can leave. Groups support owners, admins and members. |
@@ -99,5 +100,13 @@ The final dry run should report zero candidates, concurrent changes and failures
 - [Changelog](CHANGELOG.md)
 
 Commit the host app's Composer lockfile. After each package upgrade, run `php artisan migrate` and republish the assets with `--force` as part of the same deployment. Rebuild cached routes and config as your host normally does. Read the changelog before upgrading.
+
+## Repair or uninstall
+
+Use `php artisan inner-threads:doctor` to check migrations, package routes, encryption configuration and the private attachment disk. Use `composer reinstall teamkrope/inner-threads` to replace installed package files at the existing version.
+
+To retain history, detach the widget and app integrations, clear the relevant Laravel caches, then run `composer remove teamkrope/inner-threads`. Keep the package tables, migration records, private files, workspace and user identifiers, and encryption keys for a later reinstall.
+
+For permanent deletion, back up the data, disable the package and stop writes. Preview the impact with `php artisan inner-threads:purge`, then run it with `--execute` and confirm. Purge applies to all workspaces on the selected database connection. The package must still be installed. Remove the Composer dependency once the purge completes.
 
 Licensed under the [MIT License](LICENSE).

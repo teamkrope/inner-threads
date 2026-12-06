@@ -30,7 +30,32 @@ final class CompanyChatDirectory extends EloquentDirectory
 }
 ```
 
-In `config/inner-threads.php` set `'directory' => CompanyChatDirectory::class`. In a workspace-switching app, derive the workspace from the host's authorized server-side context for both API and broadcast authorization requests. Search and profile lookups control discovery and invitations. Existing conversations remain accessible to their members within the workspace. If your app needs contact revocation to affect existing conversations, use workspace separation or manage the relevant membership from the host integration. User deletion, data retention and backups are the host's responsibility. Contact identifiers must stay unique and must never be reused for a different person.
+In `config/inner-threads.php` set `'directory' => CompanyChatDirectory::class`. In a workspace-switching app, derive the workspace from the host's authorized server-side context for both API and broadcast authorization requests. Search and profile lookups control discovery and invitations. Existing conversations remain accessible to their members within the workspace. User deletion, data retention and backups are the host's responsibility. Contact identifiers must stay unique and must never be reused for a different person.
+
+## Optional role-based contacts
+
+Set `visibility.enabled` to `true` and `visibility.role_resolver` to your app's implementation of `TeamKrope\InnerThreads\Contracts\ContactRoleResolver`. Its `roles(Context $context, array $userIds): array` method returns lists of existing role keys by user ID. Resolve workspace-specific roles from `$context->workspaceKey` using your app's authorized workspace. A host can return stable keys for its existing permissions if clients can name their own roles.
+
+```php
+'visibility' => [
+    'enabled' => true,
+    'role_resolver' => \App\Chat\ChatRoles::class,
+    'rules' => [
+        'super-admin' => ['*'],
+        'support' => ['*'],
+        'client-admin' => ['super-admin', 'client-admin', 'solicitor', 'case-worker'],
+        'solicitor' => ['solicitor'],
+        'case-worker' => ['solicitor', 'client-admin'],
+    ],
+    'shared_contacts' => ['company:42' => ['17']],
+],
+```
+
+Each rule lists the roles the viewer can contact. Multiple roles combine their allowlists, and `['*']` grants access to every contact already allowed by the directory. A viewer with no matching rule can still message themselves. Use an empty rule to allow only the designated shared contacts, if any. A shared contact ID must also be eligible through the host directory in that workspace.
+
+The same checks apply to the inbox directory, search, direct chat lookup and creation, and group invitations. An empty direct chat with a restricted contact stays out of the inbox until a message is sent. Existing conversations retain their membership rules, so a recipient can reply to a direct chat initiated by someone they could not discover. To revoke existing history access, enforce the change at the host's workspace boundary or update the conversation membership.
+
+The stock directory supports paging. If a custom adapter needs paging, implement `PagedUserDirectory` and keep `searchPage()` and `search()` subject to the same tenant and contact restrictions. Role-filtered name search inspects up to 1,000 candidates per request. Large directories can narrow their candidate query or ask users to enter a more specific name.
 
 ## Realtime
 

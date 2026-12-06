@@ -20,6 +20,16 @@ class EloquentDirectory implements UserDirectory
 
     public function search(Context $context, string $query, int $limit): array
     {
+        return $this->searchPage($context, $query, $limit, 0);
+    }
+
+    public function inboxPage(Context $context, int $limit, int $offset): array
+    {
+        return $this->searchPage($context, '', $limit, $offset);
+    }
+
+    public function searchPage(Context $context, string $query, int $limit, int $offset): array
+    {
         $builder = $this->visibleUsers($context);
         $idColumn = $this->idColumn($builder->getModel());
         $nameColumn = config('inner-threads.users.name_column');
@@ -33,6 +43,7 @@ class EloquentDirectory implements UserDirectory
         return $builder->where($idColumn, '!=', $context->id)
             ->orderBy($nameColumn)
             ->orderBy($idColumn)
+            ->offset($offset)
             ->limit($limit)
             ->get()
             ->map(fn (Model $user): array => $this->profile($user, $idColumn))

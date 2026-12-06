@@ -6,7 +6,6 @@ namespace TeamKrope\InnerThreads\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use TeamKrope\InnerThreads\Contracts\UserDirectory;
 use TeamKrope\InnerThreads\Models\Conversation;
 use TeamKrope\InnerThreads\Models\Membership;
 
@@ -16,7 +15,7 @@ final class ConversationCommands
 
     public function __construct(
         private readonly ConversationAccess $access,
-        private readonly UserDirectory $directory,
+        private readonly ContactVisibility $contacts,
         private readonly Realtime $realtime,
     ) {}
 
@@ -229,7 +228,7 @@ final class ConversationCommands
 
     private function requirePeople(Context $context, array $people, string $field): void
     {
-        $profiles = $people === [] ? [] : $this->directory->profiles($context, $people);
+        $profiles = $this->contacts->profiles($context, $people);
         foreach ($people as $id) {
             if ($id === $context->id || ! isset($profiles[$id]) || (string) $profiles[$id]['id'] !== $id) {
                 throw ValidationException::withMessages([$field => 'One or more people cannot be contacted.']);

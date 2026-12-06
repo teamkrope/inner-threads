@@ -5,7 +5,7 @@ declare(strict_types=1);
 use TeamKrope\InnerThreads\Support\EloquentDirectory;
 
 return [
-    'enabled' => true,
+    'enabled' => env('INNER_THREADS_ENABLED', true),
 
     'routing' => [
         'prefix' => 'inner-threads/api/v1',
@@ -25,6 +25,13 @@ return [
         'active_column' => null,
         'active_value' => true,
         'workspace' => 'default', // Scoped apps should supply their own UserDirectory.
+    ],
+
+    'visibility' => [
+        'enabled' => false,
+        'role_resolver' => null, // Host class implementing ContactRoleResolver.
+        'rules' => [], // Viewer role => list of target roles. ['*'] allows all eligible contacts.
+        'shared_contacts' => [], // Workspace key => list of host-approved contact IDs.
     ],
 
     // Accept the original environment names so an existing install can read its messages.

@@ -91,6 +91,8 @@ class InnerThreadsWidget {
         this.listeners = new AbortController();
         this.selectionEpoch = 0;
         this.inboxes = { active: inboxState(), unread: inboxState(), archived: inboxState() };
+        this.inboxPeople = new Map();
+        this.nextPeoplePage = 1;
         this.messages = new Map();
         this.localAttachments = options.localAttachments ?? root.hasAttribute('data-local-attachments');
         this.localMessages = new Map();
@@ -341,7 +343,7 @@ class InnerThreadsWidget {
             this.refs.groups.hidden = !config.features.groups;
             this.refs.draft.maxLength = config.limits.text;
             this.restoreNotifications();
-            await this.loadInbox();
+            await Promise.all([this.loadInbox(), this.loadInboxPeople()]);
             if (this.destroyed) return false;
             this.connect();
             this.schedule();
@@ -490,6 +492,25 @@ class InnerThreadsWidget {
         } else await active;
     }
 
+    async loadInboxPeople() {
+        if (this.loadingPeople || !this.nextPeoplePage) return;
+        this.loadingPeople = true;
+        try {
+            const result = await this.client.get('people', { inbox_page: this.nextPeoplePage }, this.listeners.signal);
+            if (this.destroyed) return;
+            for (const person of result.people) {
+                const id = String(person.id);
+                this.inboxPeople.set(id, { ...this.inboxPeople.get(id), ...person });
+            }
+            this.nextPeoplePage = result.next_inbox_page ?? null;
+        } catch {
+            // Keep the inbox usable and let the user retry the directory page.
+        } finally {
+            this.loadingPeople = false;
+            if (!this.destroyed) this.renderInbox();
+        }
+    }
+
     async loadInboxPage(scope) {
         const mailbox = this.inboxes[scope];
         const request = ++mailbox.request;
@@ -515,6 +536,9 @@ class InnerThreadsWidget {
         if (!mailbox.extra.size) mailbox.cursor = data.next_cursor;
         if (scope === 'active') {
             if ('self_conversation' in data) this.selfChat = data.self_conversation;
+            for (const chat of data.conversations) {
+                if (chat.latest && chat.peer_id != null) this.inboxPeople.delete(String(chat.peer_id));
+            }
             this.notify(data);
             this.refs.badge.hidden = data.unread_total === 0;
             this.refs.badge.textContent = data.unread_total > 99 ? '99+' : String(data.unread_total);
@@ -524,6 +548,9 @@ class InnerThreadsWidget {
     }
 
     forgetInboxChat(id) {
+        for (const [personId, person] of this.inboxPeople) {
+            if (person.conversation_id === id) this.inboxPeople.delete(personId);
+        }
         for (const mailbox of Object.values(this.inboxes)) {
             mailbox.request++;
             mailbox.version++;
@@ -846,7 +873,7 @@ class InnerThreadsWidget {
             option.id = list.id + '-' + list.childElementCount;
             option.tabIndex = -1;
             option.setAttribute('role', 'option');
-            option.append(avatar(person.name, person.avatar_url, { small: true, group: person.id === null }),
+            option.append(avatar(person.avatar_url, { small: true, group: person.id === null }),
                 element('span', '', person.name));
             option.addEventListener('mousedown', event => event.preventDefault());
             option.addEventListener('pointerenter', () => {
@@ -936,12 +963,15 @@ class InnerThreadsWidget {
             }
         }
         const today = this.dates.day(Date.now());
-        const chats = [...entries.values()].sort((a, b) => (b.latest?.id ?? 0) - (a.latest?.id ?? 0) || b.id - a.id)
+        const chats = [...entries.values()]
             .filter(chat => this.inboxFilter === 'archived' || (!chat.archived
                 && (this.inboxFilter === 'all' || (this.inboxFilter === 'unread' && chat.unread_count > 0)
                     || (this.inboxFilter === 'groups' && chat.type === 'group'))));
+        const showPeople = this.inboxFilter === 'all';
+        const peers = new Set(chats.filter(chat => chat.peer_id != null).map(chat => String(chat.peer_id)));
+        const people = showPeople ? [...this.inboxPeople.values()].filter(person => !peers.has(String(person.id))) : [];
         const viewKey = JSON.stringify([chats, this.config.user.avatar_url, this.inboxFilter, this.searchingFor, this.searchHits,
-            this.selected?.id ?? this.openingChat?.id, cursor, rows === null, today]);
+            this.selected?.id ?? this.openingChat?.id, cursor, rows === null, today, people, this.nextPeoplePage]);
         if (this.inboxView === viewKey) return;
         this.inboxView = viewKey;
 
@@ -956,14 +986,24 @@ class InnerThreadsWidget {
             return;
         }
 
-        const items = chats.map(chat => {
+        const contacts = people.map(person => ({
+            id: person.conversation_id, person_id: person.id, title: person.name,
+            avatar_url: person.avatar_url, type: 'direct', unread_count: 0,
+        }));
+        const selectedId = this.selected?.id ?? this.openingChat?.id;
+        const inbox = [...chats, ...contacts].sort((a, b) =>
+            (b.latest?.id ?? 0) - (a.latest?.id ?? 0)
+            || Number(Boolean(b.is_self)) - Number(Boolean(a.is_self))
+            || a.title.localeCompare(b.title)
+            || String(a.peer_id ?? a.person_id ?? a.id).localeCompare(String(b.peer_id ?? b.person_id ?? b.id)));
+        const items = inbox.map(chat => {
             const item = button('', 'inner-threads-chat-row', () => {
                 if (chat.id) void this.openChat(chat.id);
-                else void this.startDirect(this.config.user.id);
+                else void this.startDirect(chat.person_id ?? this.config.user.id);
             });
             if (chat.id) item.dataset.conversationId = String(chat.id);
             item.toggleAttribute('data-unread', chat.unread_count > 0);
-            item.setAttribute('aria-current', (this.selected?.id ?? this.openingChat?.id) === chat.id ? 'true' : 'false');
+            if (chat.id && chat.id === selectedId) item.setAttribute('aria-current', 'true');
             const group = chat.type === 'group';
             const title = element('span', 'inner-threads-chat-title', chat.title);
             title.title = chat.title;
@@ -993,7 +1033,7 @@ class InnerThreadsWidget {
                 time.dateTime = stamp;
                 time.title = timeLabel(stamp, this.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: this.dates.timeZone });
             }
-            item.append(avatar(chat.title, chat.is_self ? this.config.user.avatar_url : chat.avatar_url, { group }), info, element('span', 'inner-threads-chat-meta', time, count));
+            item.append(avatar(chat.is_self ? this.config.user.avatar_url : chat.avatar_url, { group }), info, element('span', 'inner-threads-chat-meta', time, count));
             if (unreadLabel) item.append(unreadLabel);
 
             return item;
@@ -1002,7 +1042,10 @@ class InnerThreadsWidget {
             const empty = { all: 'no_threads', archived: 'no_archived_chats' };
             items.push(this.inboxPlaceholder(empty[this.inboxFilter] ?? 'no_results'));
         }
-        if (cursor) items.push(button(this.t('load_more'), 'inner-threads-button inner-threads-load', () => void this.moreInbox()));
+        if (cursor || (showPeople && this.nextPeoplePage)) {
+            items.push(button(this.t('load_more'), 'inner-threads-button inner-threads-load',
+                () => void (cursor ? this.moreInbox() : this.loadInboxPeople())));
+        }
         const focused = this.refs.inbox.contains(document.activeElement) ? document.activeElement.dataset.conversationId : null;
         this.refs.inbox.replaceChildren(...items);
         if (focused) items.find(item => item.dataset.conversationId === focused)?.focus({ preventScroll: true });
@@ -1024,7 +1067,7 @@ class InnerThreadsWidget {
         if (self) people.unshift(self);
         add('people', people, person => {
             const row = button('', 'inner-threads-result', () => void this.startDirect(person.id));
-            row.append(avatar(person.name, person.avatar_url, { small: true }), element('span', '', person.name));
+            row.append(avatar(person.avatar_url, { small: true }), element('span', '', person.name));
             return row;
         });
         if (this.config.features.message_search) {
@@ -1056,6 +1099,8 @@ class InnerThreadsWidget {
             const { conversation } = await this.client.write('POST', 'conversations/direct', { user_id: id }, signal);
             if (epoch !== this.selectionEpoch || signal?.aborted) return;
             if (conversation.is_self) this.selfChat = conversation;
+            const person = this.inboxPeople.get(String(id));
+            if (person) this.inboxPeople.set(String(id), { ...person, conversation_id: conversation.id });
             this.resetSearch();
             await this.openChat(conversation.id);
             await this.loadInbox();
@@ -1196,7 +1241,7 @@ class InnerThreadsWidget {
         if (this.headerKey !== key) {
             this.headerKey = key;
             r.peer.setAttribute('aria-label', this.t(chat?.type === 'group' ? 'group_info' : 'contact_info') + ' · ' + title);
-            r.peer.replaceChildren(chat ? avatar(title, photo, { group: chat.type === 'group' }) : '',
+            r.peer.replaceChildren(chat ? avatar(photo, { group: chat.type === 'group' }) : '',
                 element('span', 'inner-threads-peer-info', element('strong', 'inner-threads-peer-title', title),
                     description ? element('span', 'inner-threads-subtle', description) : null));
         }

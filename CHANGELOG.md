@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 · 2026-12-06
+
+- Show eligible contacts in the inbox before the first message. Keep empty conversations in a stable order and use a person icon when an account has no photo.
+- Add optional role-based contact visibility for directory search, direct chats, and group invitations. The host supplies its existing roles and workspace rules. Filtering is off by default.
+- Add `inner-threads:doctor` to diagnose installation issues and `inner-threads:purge` to preview and explicitly remove package-owned data. Hosts can remove the Composer package and retain their chat history.
+
+This release adds no package migrations. Run any pending migrations from earlier versions, rebuild config and route caches, and republish the asset bundle if you serve published assets.
+
 ## 1.2.0 · 2026-12-04
 
 - Open **Your profile** to change your photo, choose a light or dark theme, and mute browser alerts across conversations while keeping unread badges. Preferences follow the account within its workspace.
