@@ -2,6 +2,8 @@
 
 Add internal direct and group messaging to a Laravel app. The package provides a Blade widget, a JSON API and a browser JavaScript client. Each app uses its own users, database, storage and broadcasting configuration.
 
+[Try live demo](https://threads.teamkrope.com/demo) · [Install / Quick start](https://threads.teamkrope.com/docs/quick-start/)
+
 Laravel 12 and 13 are the supported targets for new installs. Laravel 12 requires PHP 8.2 or newer, and Laravel 13 requires PHP 8.3 or newer. The package also allows Laravel 10.48+ and 11 for legacy integration. Those framework versions are outside Laravel security support, and Composer can block new installs of affected versions.
 
 ## Install in your project

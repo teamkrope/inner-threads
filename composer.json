@@ -3,7 +3,7 @@
     "description": "Internal direct and group messaging for Laravel, with an embeddable browser widget.",
     "type": "library",
     "license": "MIT",
-    "homepage": "https://github.com/teamkrope/inner-threads",
+    "homepage": "https://threads.teamkrope.com/",
     "support": {
         "issues": "https://github.com/teamkrope/inner-threads/issues",
         "source": "https://github.com/teamkrope/inner-threads"
